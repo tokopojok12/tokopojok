@@ -201,3 +201,9 @@ dialog { border: 0; padding: 0; color: inherit; background: var(--kartu); width:
 .kisi-kartu > .kartu { align-content: start; }
 .tbl-ikon.merah { color: var(--merah-teks); }
 .krj .stepper { flex: none; } .krj .stepper button { flex: none; } .krj .stepper input { width: 58px !important; flex: none; }
+/* Harga jual saat memasukkan pembelian */
+.hj { border-top: 1px solid var(--garis); padding-top: 12px; } .hj .dua { gap: 8px; }
+.pilih-hj { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--garis); border-radius: var(--r); cursor: pointer; min-width: 0; font-size: 15px; } .pilih-hj b { display: block; }
+.pilih-hj input { width: 22px; height: 22px; accent-color: var(--hijau); flex: none; }
+.pilih-hj:has(input:checked) { border-color: var(--hijau); background: var(--hijau-lembut); color: var(--hijau-pil); } .pilih-hj:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.pilih-hj:has(input:focus-visible) { outline: 3px solid var(--hijau); outline-offset: 2px; }
