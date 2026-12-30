@@ -1036,11 +1036,53 @@ function cocokkan(r) {
   ingatIsi(r);
   return r;
 }
-/** Mengisi "isi per kemasan" dari ingatan nota sebelumnya bila di nota tidak tertulis. */
-function ingatIsi(r) {
-  if (r.isi) return;
-  const a = r.idBarang && r.kemasan ? S.alias.filter(x => x.id === r.idBarang && rapat(x.k) === rapat(r.kemasan)).pop() : null;
-  if (a) r.isi = a.i; else if (BIJI.test(r.kemasan.trim())) r.isi = 1;
+/**
+ * Melengkapi kemasan, isi, dan harga kemasan yang kosong dari pembelian terakhir barang itu.
+ * Supplier yang sama didahulukan. Angka dari nota atau yang diketik tidak pernah ditimpa.
+ * r.oto mencatat kolom yang terisi otomatis, r.tetap kolom yang sudah diubah pengguna.
+ */
+function ingatIsi(r) { r.tetap = {}; isiOtomatis(r); }
+/** Pembelian barang ini: nota sebulan terakhir (semua kemasan) ditambah harga terakhir tiap supplier. */
+function riwayatBeli(id) {
+  const d = [];
+  (S.beli ? S.beli.baris : []).forEach(n => n.it.forEach(i => { if (i.id === id) d.unshift({ s: n.sup, t: n.tgl, k: i.k, i: i.i, h: i.h }); }));
+  return d.concat(supplierBarang(id));
+}
+function isiOtomatis(r) {
+  const o = r.oto || {};
+  const tetap = r.tetap || (r.tetap = {});
+  if (o.kemasan) r.kemasan = '';
+  if (o.isi) r.isi = 0;
+  if (o.harga) r.harga = 0;
+  r.oto = {};
+  const pakai = (n, v) => { if (!r[n] && !tetap[n] && v) { r[n] = v; r.oto[n] = true; } };
+  const sup = kunciSup(S.nota.supplier);
+  const milik = x => kunciSup(x.s) === sup ? 1 : 0;
+  const beli = r.idBarang ? riwayatBeli(r.idBarang).sort((x, y) => milik(y) - milik(x) || y.t.localeCompare(x.t)) : [];
+  const x = beli.find(b => (!r.kemasan || rapat(b.k) === rapat(r.kemasan)) && (!r.isi || b.i === r.isi));
+  if (x && !(tetap.kemasan && !r.kemasan)) { pakai('kemasan', x.k); pakai('isi', x.i); if (r.isi === x.i) pakai('harga', x.h); }
+  if (r.oto.kemasan || r.oto.harga || r.oto.isi) r.oto.dari = x;
+  if (r.isi || !r.kemasan) return;
+  const a = r.idBarang ? S.alias.filter(b => b.id === r.idBarang && rapat(b.k) === rapat(r.kemasan)).pop() : null;
+  pakai('isi', a ? a.i : BIJI.test(r.kemasan.trim()) ? 1 : 0);
+}
+/** Dipakai saat kemasan atau isi diubah: kolom lain disegarkan tanpa memindah kursor. */
+function segarkanOtomatis(r, n) {
+  if (n === 'isi' && r.oto) r.oto.kemasan = false; // kemasan yang sudah tampil tetap dipakai
+  const rupa = () => JSON.stringify([r.kemasan, r.isi, r.harga, ketOtomatis(r)]);
+  const awal = rupa();
+  isiOtomatis(r);
+  if (rupa() === awal) return; // menggambar ulang tanpa perlu bisa menelan ketukan tombol
+  const k = $('#kartuNota [data-kunci="' + r.kunci + '"]');
+  if (k) [['kemasan', r.kemasan], ['isi', r.isi ? koma(r.isi) : ''], ['harga', r.harga ? rp(r.harga) : '']].forEach(p => { const i = $('[data-baris="' + p[0] + '"]', k); if (i.value !== p[1]) i.value = p[1]; });
+  hitungNota();
+}
+function ketOtomatis(r) {
+  const o = r.oto || {};
+  const n = [['kemasan', 'kemasan'], ['isi', 'isi'], ['harga', 'harga']].filter(p => o[p[0]]).map(p => p[1]);
+  if (!o.dari || !n.length) return '';
+  const t = n.length > 1 ? n.slice(0, -1).join(', ') + ' dan ' + n[n.length - 1] : n[0];
+  return '<p class="info">' + ikon('sparkles', 's') + '<span>' + t[0].toUpperCase() + t.slice(1) + ' diisi otomatis dari nota ' + tgl(o.dari.t) + ' (' + esc(o.dari.s) + ').' + (o.harga ? ' <b>Cek lagi harganya.</b>' : '') + '</span></p>';
 }
 const barangBaru = r => ({ n: r.namaNota, k: '', s: BIJI.test(r.kemasan.trim()) ? r.kemasan.trim().toLowerCase() : 'pcs', bc: r.bc || '' });
 /** Nilai kemiripan 0-1. Mengenali singkatan seperti "Grg" untuk "Goreng". */
@@ -1188,6 +1230,7 @@ function hitungBaris(k, r) {
   const milik = pemilikKode(r);
   if (milik) h += '<button class="tautan" style="justify-self:start" data-aksi="pakaiMilik">Ganti baris ini ke ' + esc(milik.n) + '</button>';
   else if (b && b.bc && r.kode && kodeBaris(r) !== b.bc) h += '<p class="galat kuning">Barcode lama ' + esc(b.bc) + ' akan diganti.</p>';
+  h += ketOtomatis(r);
   if (selisih) h += '<p class="galat kuning">Di nota tertulis ' + rp(r.subtotal) + ', hasil hitung ' + rp(r.jumlah * r.harga) + '</p>';
   if (hb) h += '<div class="hitung">' + rp(r.harga) + ' ÷ ' + qty(r.isi) + ' = ' + rp(hb) + ' per ' + satuan + (b && b.hb && Math.round(b.hb) !== Math.round(hb) ? '<br>' + rp(b.hb) + ' → ' + rp(hb) + (hb > b.hb ? ' ↑ naik' : ' ↓ turun') : '') + '</div>';
   else h += '<div class="hitung belum baris antara"><span>Harga beli per ' + satuan + '</span><span>—</span></div>';
@@ -1794,6 +1837,7 @@ document.addEventListener('input', e => {
   if (t.dataset.baris && t.type !== 'radio') {
     const r = barisDari(t);
     const n = t.dataset.baris;
+    if (n === 'kemasan' || n === 'isi' || n === 'harga') { r.oto = Object.assign({}, r.oto, { [n]: false }); r.tetap = Object.assign({}, r.tetap, { [n]: true }); }
     if (n === 'jumlah' || n === 'isi') r[n] = keDesimal(t.value); else if (n === 'harga') r.harga = keAngka(t.value); else if (n === 'kemasan') r.kemasan = t.value; else if (n === 'hjBaru') { r.hjBaru = keAngka(t.value); r.hjSaran = false; } else if (n === 'kode') { r.kode = t.value; catatKetikan(t, e); } else r.baru[{ bn: 'n', bk: 'k', bs: 's' }[n]] = t.value;
     hitungNota();
   }
@@ -1803,8 +1847,8 @@ document.addEventListener('change', e => {
   if (t.dataset.qty) ubahKrj(t.dataset.qty, keDesimal(t.value) || qKrj(t.dataset.qty));
   if (t.dataset.baris === 'hjMode') { const r = barisDari(t); r.hjMode = t.value; hitungNota(); if (r.hjMode === 'BARU') $('[data-baris="hjBaru"]', t.closest('[data-kunci]')).focus(); }
   if (t.dataset.baris === 'kode' && t.isConnected) prosesKode(barisDari(t));
-  if (t.dataset.baris === 'kemasan') { const r = barisDari(t); if (!r.isi) { ingatIsi(r); if (r.isi) gantiKartu(r); } }
-  if (t.dataset.nota === 'supplier') S.nota.baris.forEach(r => { if (r.status !== 'LAMA' && r.namaNota && S.alias.some(x => rapat(x.s) === rapat(S.nota.supplier) && rapat(x.n) === rapat(r.namaNota))) { cocokkan(r); gantiKartu(r); } });
+  if ((t.dataset.baris === 'kemasan' || t.dataset.baris === 'isi') && t.isConnected) segarkanOtomatis(barisDari(t), t.dataset.baris);
+  if (t.dataset.nota === 'supplier') S.nota.baris.forEach(r => { if (r.status !== 'LAMA' && r.namaNota && S.alias.some(x => rapat(x.s) === rapat(S.nota.supplier) && rapat(x.n) === rapat(r.namaNota))) { cocokkan(r); gantiKartu(r); } else if (r.idBarang) segarkanOtomatis(r); });
   if (t.dataset.tgl && t.value) { S[t.dataset.f][t.dataset.tgl] = t.value; gambar(); }
   if (t.dataset.saring) { S[t.dataset.f][t.dataset.saring] = t.value; S[t.dataset.f].n = 50; gambar(); }
   if (t.id === 'caraCetak') simpanL('cetak', t.value);
