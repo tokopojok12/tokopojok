@@ -14,6 +14,7 @@ const S = {
   krj: [], hal: '', riwayatHal: [],
   fJual: { q: '', k: '', n: 60 }, fCek: { q: '' }, fBarang: { q: '', k: '', a: 'aktif', n: 50 },
   fRiwayat: { r: 'hari', sts: '', kas: '', dari: '', sampai: '', n: 50 },
+  banding: null, fBanding: { q: '', a: 'beda', n: 50 },
   fBeli: { r: 'bulan', sup: '', dari: '', sampai: '', n: 50 },
   fLap: { tab: 'jual', r: '7', dari: '', sampai: '', skala: 'hari', kas: '', sts: '', sup: '', n: 50 },
   nota: null, notaAkhir: null, form: null, bayar: 0
@@ -341,6 +342,8 @@ async function muatLanjutan() {
     if (admin()) { S.harga = d.harga; S.pengguna = d.pengguna; }
     S.siapLanjut = true;
     tampilLonceng();
+    S.bandingTs = 0; muatBanding();
+    if (S.hal === 'cek') hasilCek();
     if (['beranda', 'riwayat', 'laporan', 'pembelian', 'pengguna'].includes(S.hal) && !$('dialog[open]')) gambar();
   } catch (e) {
     if (e.kode !== 'SESI' && S.token) { toast('Sebagian data belum termuat. Mencoba lagi...', 'awas'); setTimeout(() => S.token && muatLanjutan(), 6000); }
@@ -350,7 +353,7 @@ function pasangPemasok() { isiDaftar('#dlPemasok', S.alias.map(a => a.s).concat(
 function keluarPaksa(pesan) {
   tutupSemua();
   S.token = ''; S.u = null; sesiTulis(null);
-  S.barang = []; S.peta.clear(); S.jual.clear(); S.lokal.clear(); S.harga = []; S.alias = []; S.beli = null; S.beliLain.clear(); hargaLain.clear();
+  S.barang = []; S.peta.clear(); S.jual.clear(); S.lokal.clear(); S.harga = []; S.alias = []; S.beli = null; S.banding = null; S.fBanding = { q: '', a: 'beda', n: 50 }; S.beliLain.clear(); hargaLain.clear();
   S.pengguna = []; S.nota = null; S.tumpuk = []; S.siapLanjut = false; S.notaAkhir = null; S.form = null; S.hal = ''; S.fJual.q = S.fJual.k = S.fCek.q = S.fBarang.q = S.fBarang.k = '';
   $$('.hal').forEach(h => { h.innerHTML = ''; h.classList.remove('aktif'); });
   $('#cetak').innerHTML = '';
@@ -380,12 +383,12 @@ const sinkronNanti = tunda(sinkron, 800);
 /* ---------- 6. Navigasi (0 ms, tanpa memanggil server) ---------- */
 const MENU = {
   beranda: ['Beranda', 'house'], jual: ['Jual', 'calculator'], foto: ['Foto Nota', 'camera'], barang: ['Barang', 'package'],
-  cek: ['Cek Harga', 'tag'], riwayat: ['Riwayat', 'receipt-text'], pembelian: ['Pembelian', 'shopping-cart'], laporan: ['Laporan', 'chart-column'],
+  cek: ['Cek Harga', 'tag'], riwayat: ['Riwayat', 'receipt-text'], pembelian: ['Pembelian', 'shopping-cart'], banding: ['Banding Harga', 'store'], laporan: ['Laporan', 'chart-column'],
   pengguna: ['Pengguna', 'users'], pengaturan: ['Pengaturan', 'settings'], lainnya: ['Lainnya', 'menu']
 };
 const HALAMAN_ADMIN = ['beranda', 'barang', 'form', 'laporan', 'pengguna', 'pengaturan'];
 function pasangMenu() {
-  const sisi = admin() ? ['beranda', 'jual', 'cek', 'foto', 'barang', 'riwayat', 'pembelian', 'laporan', 'pengguna', 'pengaturan', 'lainnya'] : ['jual', 'cek', 'foto', 'riwayat', 'pembelian', 'lainnya'];
+  const sisi = admin() ? ['beranda', 'jual', 'cek', 'foto', 'barang', 'riwayat', 'pembelian', 'banding', 'laporan', 'pengguna', 'pengaturan', 'lainnya'] : ['jual', 'cek', 'foto', 'riwayat', 'pembelian', 'banding', 'lainnya'];
   const bawah = admin() ? ['beranda', 'jual', 'foto', 'barang', 'lainnya'] : ['jual', 'cek', 'foto', 'riwayat', 'lainnya'];
   const tombol = h => '<button data-hal="' + h + '">' + ikon(MENU[h][1]) + MENU[h][0] + '</button>';
   $('#navSisi').innerHTML = sisi.map(tombol).join('');
@@ -644,9 +647,16 @@ function halCek(el) {
   $('#cariCek').value = S.fCek.q;
   hasilCek();
 }
+/** Isi tiap kemasan diambil dari nota pembelian yang pernah disimpan. */
+function kemasanBarang(b) {
+  const m = new Map();
+  S.alias.forEach(a => { if (a.id === b.id && a.i > 1) m.set(rapat(a.k) + '|' + a.i, { k: a.k ? a.k[0].toUpperCase() + a.k.slice(1) : 'Kemasan', i: a.i, h: Math.round(b.hj * a.i) }); });
+  return Array.from(m.values()).sort((x, y) => x.i - y.i);
+}
 function kartuHarga(b) {
+  const kemasan = b.hj ? kemasanBarang(b) : [];
   return '<div class="kartu tumpuk" style="padding:24px"><div class="baris antara">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Stok kosong') : '<span></span>') + '<span class="kecil">' + esc(b.bc) + '</span></div><h1 class="pecah">' + esc(b.n) + '</h1>' +
-    (b.hj ? '<div><p class="harga-raksasa">' + rp(b.hj) + '</p><p class="kecil">per ' + esc(b.s) + '</p></div><button class="tbl utama" data-aksi="tambahCek" data-id="' + esc(b.id) + '">' + ikon('shopping-cart') + 'Tambah ke Penjualan</button>' : '<p class="info kuning">Harga belum diatur</p>') + '</div>';
+    (b.hj ? '<div><p class="harga-raksasa">' + rp(b.hj) + '</p><p class="kecil">per ' + esc(b.s) + '</p></div>' + (kemasan.length ? '<div class="tumpuk rapat hj"><b class="tebal">Harga per kemasan</b>' + kemasan.map(x => '<div class="baris antara"><span class="pecah">' + esc(x.k) + ' <span class="kecil">isi ' + qty(x.i) + ' ' + esc(b.s) + '</span></span><span class="brg-h">' + rp(x.h) + '</span></div>').join('') + '</div>' : '') + '<button class="tbl utama" data-aksi="tambahCek" data-id="' + esc(b.id) + '">' + ikon('shopping-cart') + 'Tambah ke Penjualan</button>' : '<p class="info kuning">Harga belum diatur</p>') + (S.banding && S.banding.some(x => x.id === b.id) ? '<button class="tbl polos" data-aksi="bandingBarang" data-id="' + esc(b.id) + '">' + ikon('store') + 'Bandingkan harga supplier</button>' : '') + '</div>';
 }
 function hasilCek() {
   const el = $('#hasilCek');
@@ -655,7 +665,7 @@ function hasilCek() {
   const tepat = q && cariBarcode(q);
   const d = tepat ? [tepat] : q ? cariBarang(q).filter(b => b.a) : [];
   el.innerHTML = !q ? kosong('tag', 'Harga tampil di sini', 'Ketik nama barang atau scan barcodenya.') : !d.length ? kosong('search', 'Barang tidak ditemukan', 'Coba nama lain') : d.length === 1 ? kartuHarga(d[0])
-    : '<div class="tumpuk" style="gap:12px">' + d.slice(0, 40).map(b => '<button class="kartu baris antara" data-aksi="lihatHarga" data-id="' + esc(b.id) + '" style="display:flex"><span class="lebar"><b class="tebal pecah">' + esc(b.n) + '</b><br><span class="kecil">' + esc(b.s) + '</span></span><span class="brg-h">' + (b.hj ? rp(b.hj) : '—') + '</span></button>').join('') + '</div>';
+    : '<div class="tumpuk" style="gap:12px">' + d.slice(0, 40).map(b => '<button class="kartu baris antara" data-aksi="lihatHarga" data-id="' + esc(b.id) + '" style="display:flex"><span class="lebar"><b class="tebal pecah">' + esc(b.n) + '</b><br><span class="kecil">' + esc(b.s) + (b.hj ? kemasanBarang(b).map(x => '<br>' + esc(x.k) + ' isi ' + qty(x.i) + ': ' + rp(x.h)).join('') : '') + '</span></span><span class="brg-h">' + (b.hj ? rp(b.hj) : '—') + '</span></button>').join('') + '</div>';
 }
 
 /* ---------- 10. Scan barcode kamera ---------- */
@@ -995,11 +1005,11 @@ function ingatIsi(r) {
 }
 const barangBaru = r => ({ n: r.namaNota, k: '', s: BIJI.test(r.kemasan.trim()) ? r.kemasan.trim().toLowerCase() : 'pcs', bc: r.bc || '' });
 /** Nilai kemiripan 0-1. Mengenali singkatan seperti "Grg" untuk "Goreng". */
+const singkat = (p, q) => { if (p.length < 2 || p[0] !== q[0] || /\d/.test(p + q)) return false; let i = 0; for (const c of q) if (c === p[i]) i++; return i === p.length; };
 function mirip(a, b) {
   const x = norm(a).split(' ').filter(Boolean);
   const y = norm(b).split(' ').filter(Boolean);
   if (!x.length || !y.length) return 0;
-  const singkat = (p, q) => { if (p.length < 2 || p[0] !== q[0] || /\d/.test(p + q)) return false; let i = 0; for (const c of q) if (c === p[i]) i++; return i === p.length; };
   const sisa = y.slice();
   let n = 0;
   x.forEach(p => {
@@ -1208,6 +1218,7 @@ async function simpanNota(paksa) {
       gantiBarang(r.barang);
       S.alias = r.alias; S.harga = S.harga.concat(r.harga);
       if (S.beli) S.beli.baris.push(r.nota);
+      catatBanding(r.nota);
       S.beliLain.clear(); hargaLain.clear();
       pasangPemasok(); tampilLonceng();
     }
@@ -1327,6 +1338,105 @@ function detailBeli(id) {
   const d = dialog('Nota ' + (n.no || n.sup), '<div class="baris antara"><div><b class="tebal pecah">' + esc(n.sup) + '</b><p class="kecil">' + tgl(n.tgl) + '</p></div><b class="brg-h">' + rp(n.tot) + '</b></div>' + (n.ft ? '<button class="tbl garis" data-foto>' + ikon('images') + 'Lihat Foto Nota</button>' : '') + '<div>' + n.it.map(i => '<div class="krj"><div class="baris antara"><b class="tebal pecah">' + esc((S.peta.get(i.id) || i).n) + '</b><span class="tebal">' + rp(i.sub) + '</span></div><p class="kecil">' + qty(i.q) + ' ' + esc(i.k) + ' × ' + rp(i.h) + ' · isi ' + qty(i.i) + ' · ' + rp(i.hb) + ' per satuan</p></div>').join('') + '</div>');
   const t = $('[data-foto]', d);
   if (t) t.onclick = async () => { muat(t, true, 'Memuat foto...'); try { const f = await panggil('fotoNota', { id }); t.outerHTML = '<div class="zoom"><img alt="Foto nota" data-aksi="zoom" src="' + esc(f) + '"></div>'; } catch (e) { muat(t, false); toast(e.message, 'galat'); } };
+}
+
+/* ---------- 15b. Banding harga antar supplier ---------- */
+/** "Tk. Grosir Jaya", "Toko Grosir Jaya", dan "GROSIR JAYA" dianggap supplier yang sama. */
+const kunciSup = s => rapat(String(s).toLowerCase().replace(/^\s*(toko|tk|ud|cv|pt)\b\.?\s*/, '')) || rapat(s);
+const kataNama = s => norm(s).split(' ').filter(Boolean).map(k => k.replace(/^(\d+)gr$/, '$1g').replace(/^(\d+)(lt|ltr)$/, '$1l'));
+/** Sama persis, atau semua kata nama yang lebih pendek ada di nama satunya. Ukuran atau varian yang berbeda tidak digabung. */
+function namaSerupa(x, y) {
+  const [a, b] = x.length <= y.length ? [x, y] : [y, x];
+  const angka = k => k.filter(w => /\d/.test(w)).sort().join(' ');
+  if (angka(a) !== angka(b)) return false;
+  const sisa = b.slice();
+  for (const p of a) {
+    let i = sisa.indexOf(p);
+    if (i < 0) i = sisa.findIndex(q => singkat(p, q) || singkat(q, p));
+    if (i < 0) return false;
+    sisa.splice(i, 1);
+  }
+  return a.length === b.length || (a.length >= 2 && 2 * a.length / (a.length + b.length) >= 0.7);
+}
+let memoGrup = {};
+function grupBanding() {
+  if (memoGrup.a === S.banding && memoGrup.b === S.barang) return memoGrup.hasil;
+  const per = new Map();
+  S.banding.forEach(r => {
+    let g = per.get(r.id);
+    if (!g) { const b = S.peta.get(r.id); per.set(r.id, g = { n: b ? b.n : r.n, s: b ? b.s : '', m: new Map() }); }
+    const k = kunciSup(r.s);
+    const l = g.m.get(k);
+    if (!l || r.t >= l.t) g.m.set(k, r);
+  });
+  const grup = [];
+  const indeks = new Map(); // kata -> grup, supaya tidak membandingkan semua barang satu per satu
+  Array.from(per.values()).map(g => Object.assign(g, { kata: kataNama(g.n) })).sort((a, b) => a.kata.length - b.kata.length || urutNama(a, b)).forEach(g => {
+    const calon = new Set();
+    g.kata.forEach(k => { if (k.length > 2) (indeks.get(k) || []).forEach(x => calon.add(x)); });
+    let t = Array.from(calon).find(x => (!x.s || !g.s || rapat(x.s) === rapat(g.s)) && x.semua.every(k => namaSerupa(k, g.kata)));
+    if (!t) {
+      t = { n: g.n, s: g.s, semua: [], baris: [] };
+      grup.push(t);
+      g.kata.forEach(k => { if (k.length > 2) { if (!indeks.has(k)) indeks.set(k, []); indeks.get(k).push(t); } });
+    }
+    t.semua.push(g.kata);
+    g.m.forEach(r => t.baris.push(Object.assign({ nb: g.n }, r)));
+  });
+  grup.forEach(t => {
+    t.baris.sort((a, b) => a.hb - b.hb || b.t.localeCompare(a.t));
+    t.sup = new Set(t.baris.map(r => kunciSup(r.s))).size;
+    t.selisih = t.sup > 1 ? t.baris[t.baris.length - 1].hb / t.baris[0].hb - 1 : 0;
+    t.cari = norm(t.baris.map(r => r.nb + ' ' + r.s).join(' ')) + ' ' + t.baris.map(r => rapat(r.nb)).join(' ');
+  });
+  grup.sort((a, b) => b.selisih - a.selisih || urutNama(a, b));
+  memoGrup = { a: S.banding, b: S.barang, hasil: grup };
+  return grup;
+}
+let bandingJalan = false;
+async function muatBanding() {
+  if (bandingJalan || (S.banding && Date.now() - S.bandingTs < 300000)) return;
+  bandingJalan = true;
+  const u = S.u;
+  try {
+    const d = await panggil('bandingHarga');
+    if (S.u === u) { S.banding = d; S.bandingTs = Date.now(); S.bandingGalat = ''; }
+  } catch (e) { if (S.u === u) S.bandingGalat = e.message; } finally { bandingJalan = false; }
+  if (S.hal === 'banding') daftarBanding(); else if (S.hal === 'cek') hasilCek();
+}
+/** Nota yang baru disimpan langsung ikut dibandingkan. */
+function catatBanding(n) {
+  if (!S.banding) return;
+  const m = new Map(S.banding.map(r => [r.id + '|' + rapat(r.s), r]));
+  n.it.forEach(i => { const k = i.id + '|' + rapat(n.sup); const l = m.get(k); if (!l || n.tgl >= l.t) m.set(k, { id: i.id, n: i.n, s: n.sup, t: n.tgl, hb: i.hb, h: i.h, k: i.k, i: i.i }); });
+  S.banding = Array.from(m.values());
+}
+function halBanding(el) {
+  if (!$('#cariBanding', el)) {
+    el.innerHTML = '<div class="kepala"><div><h1>Banding Harga Supplier</h1><p class="kecil">Harga beli terakhir barang yang sama dari tiap supplier</p></div></div><div class="tumpuk"><div class="masukan ikon-kiri" style="max-width:640px">' + ikon('search') + '<input id="cariBanding" type="search" autocomplete="off" placeholder="Cari barang atau supplier..." aria-label="Cari barang atau supplier"></div><div class="chip-deret" id="chipBanding" role="group" aria-label="Saring barang"></div><div id="isiBanding"></div></div>';
+  }
+  $('#cariBanding').value = S.fBanding.q;
+  daftarBanding();
+  muatBanding();
+}
+function daftarBanding() {
+  const el = $('#isiBanding');
+  if (!el || !S.u) return;
+  const f = S.fBanding;
+  $('#chipBanding').innerHTML = [['beda', '2 Supplier atau Lebih'], ['semua', 'Semua Barang']].map(p => '<button class="chip" data-aksi="saringBanding" data-v="' + p[0] + '" aria-pressed="' + (f.a === p[0]) + '">' + p[1] + '</button>').join('');
+  if (!S.banding) { el.innerHTML = S.bandingGalat ? '<div class="info merah">' + ikon('circle-alert') + '<span class="lebar">' + esc(S.bandingGalat) + '</span></div><button class="tbl garis penuh" style="margin-top:12px" data-aksi="cobaBanding">Coba Lagi</button>' : rangka(3); return; }
+  const kata = norm(f.q).split(' ').filter(Boolean);
+  const d = grupBanding().filter(g => (f.a === 'semua' || g.sup > 1) && (kata.every(k => g.cari.includes(k)) || (rapat(f.q) && g.cari.includes(rapat(f.q)))));
+  el.innerHTML = !d.length ? kosong('store', f.a === 'beda' && !f.q ? 'Belum ada yang bisa dibandingkan' : 'Barang tidak ditemukan', f.a === 'beda' ? 'Perbandingan muncul setelah barang yang sama dibeli dari dua supplier.' : 'Coba nama lain.')
+    : '<div class="daftar kisi-kartu" style="margin:0">' + d.slice(0, f.n).map(kartuBanding).join('') + '</div>' + tombolLagi(d.length, f, 'fBanding');
+}
+function kartuBanding(g) {
+  const murah = g.baris[0].hb;
+  return '<article class="kartu"><h2 class="pecah">' + esc(g.n) + '</h2><p class="kecil">Harga beli per ' + esc(g.s || 'satuan') + '</p>' + g.baris.map(r => {
+    const beda = r.hb - murah;
+    return '<div class="krj"><div class="baris antara"><b class="tebal pecah lebar">' + esc(r.s) + '</b><span class="tebal">' + rp(r.hb) + '</span></div><div class="baris antara" style="align-items:start"><span class="kecil pecah lebar">' + tgl(r.t) + (r.i !== 1 ? ' · ' + esc(r.k || 'Kemasan') + ' isi ' + qty(r.i) + ' = ' + rp(r.h) : '') + (r.nb !== g.n ? '<br>Nama mirip: ' + esc(r.nb) : '') + '</span>' +
+      (g.sup < 2 ? '' : beda < 0.5 ? pil('hijau', 'circle-check', 'Termurah') : '<span class="kecil merah" style="white-space:nowrap">+' + rp(beda) + ' (' + fmtQ.format(Math.round(beda / murah * 1000) / 10) + '%)</span>') + '</div></div>';
+  }).join('') + (g.baris.some(r => r.nb !== g.n) ? '<p class="galat kuning" style="margin-top:8px">Ada nama yang hanya mirip. Pastikan barangnya memang sama.</p>' : '') + '</article>';
 }
 
 /* ---------- 16. Laporan ---------- */
@@ -1502,7 +1612,7 @@ function halLainnya(el) {
   const m = (atribut, ik, t, panah) => '<button class="kartu menu-lain" style="display:flex" ' + atribut + '>' + ikon(ik) + '<span>' + t + '</span>' + (panah ? ikon('chevron-right') : '') + '</button>';
   const hal = (h, t) => m('data-hal="' + h + '"', MENU[h][1], t || MENU[h][0], true);
   const gelap = document.documentElement.dataset.theme === 'dark';
-  el.innerHTML = '<div class="sempit tumpuk" style="gap:12px"><div class="kartu baris"><span class="avatar">' + esc(inisial(S.u.nama)) + '</span><span><b class="tebal">' + esc(S.u.nama) + '</b><br><span class="kecil">' + (admin() ? 'Admin Toko' : 'Kasir') + '</span></span></div>' + (admin() ? hal('cek') + hal('riwayat', 'Riwayat Penjualan') + hal('pembelian', 'Riwayat Pembelian') + hal('laporan') + hal('pengguna') + hal('pengaturan') : hal('pembelian', 'Riwayat Pembelian')) +
+  el.innerHTML = '<div class="sempit tumpuk" style="gap:12px"><div class="kartu baris"><span class="avatar">' + esc(inisial(S.u.nama)) + '</span><span><b class="tebal">' + esc(S.u.nama) + '</b><br><span class="kecil">' + (admin() ? 'Admin Toko' : 'Kasir') + '</span></span></div>' + (admin() ? hal('cek') + hal('riwayat', 'Riwayat Penjualan') + hal('pembelian', 'Riwayat Pembelian') + hal('banding', 'Banding Harga Supplier') + hal('laporan') + hal('pengguna') + hal('pengaturan') : hal('pembelian', 'Riwayat Pembelian') + hal('banding', 'Banding Harga Supplier')) +
     m('data-aksi="tema"', gelap ? 'sun' : 'moon', gelap ? 'Mode Terang' : 'Mode Gelap') + (admin() ? m('data-aksi="segarkan"', 'refresh-cw', 'Muat Ulang Data<br><span class="kecil">Pakai setelah mengubah Google Sheets langsung</span>') : '') + m('data-aksi="keluar"', 'log-out', '<span class="merah">Keluar</span>') + '</div>';
 }
 function pasangTema(t) { document.documentElement.dataset.theme = t; simpanL('tema', t); }
@@ -1510,7 +1620,7 @@ function pasangTema(t) { document.documentElement.dataset.theme = t; simpanL('te
 /* ---------- 18. Satu pengendali untuk semua ketukan ---------- */
 const GAMBAR = {
   jual: halJual, nota: halNota, cek: halCek, riwayat: halRiwayat, beranda: halBeranda, foto: el => { halFoto(el); stripNota(el); }, barang: halBarang, form: halForm,
-  pembelian: halPembelian, laporan: halLaporan, pengguna: halPengguna, pengaturan: halPengaturan, lainnya: halLainnya
+  pembelian: halPembelian, banding: halBanding, laporan: halLaporan, pengguna: halPengguna, pengaturan: halPengaturan, lainnya: halLainnya
 };
 const barisDari = t => S.nota.baris.find(r => r.kunci === t.closest('[data-kunci]').dataset.kunci);
 const AKSI = {
@@ -1529,6 +1639,9 @@ const AKSI = {
   cetakAkhir: () => cetakNota(S.notaAkhir),
   scanJual: () => scanKe('jual'),
   scanCek: () => scanKe('cek'),
+  saringBanding: t => { S.fBanding.a = t.dataset.v; S.fBanding.n = 50; daftarBanding(); },
+  cobaBanding: () => { S.bandingGalat = ''; muatBanding(); daftarBanding(); },
+  bandingBarang: t => { S.fBanding = { q: S.peta.get(t.dataset.id).n, a: 'semua', n: 50 }; buka('banding'); },
   scanForm: async () => { const k = await pindaiBarcode(); const i = $('#hal-form [name=bc]'); if (k && i) i.value = k; },
   lihatHarga: t => { dialog('Harga', kartuHarga(S.peta.get(t.dataset.id))); },
   rentang: t => { const f = S[t.dataset.f]; if (t.dataset.r === 'pilih' && f.r !== 'pilih') { const r = rentang(f); f.dari = r[0]; f.sampai = r[1]; } f.r = t.dataset.r; f.n = 50; gambar(); },
@@ -1590,11 +1703,13 @@ document.addEventListener('click', e => {
 });
 const tundaJual = tunda(daftarJual, 80);
 const tundaBarang = tunda(tabelBarang, 80);
+const tundaBanding = tunda(daftarBanding, 80);
 document.addEventListener('input', e => {
   const t = e.target;
   if ('uang' in t.dataset) { const n = keAngka(t.value); t.value = n ? rp(n) : ''; }
   if (t.id === 'cariCek') { S.fCek.q = t.value; hasilCek(); }
   if (t.id === 'cariJual') { S.fJual.q = t.value; S.fJual.n = 60; tundaJual(); }
+  if (t.id === 'cariBanding') { S.fBanding.q = t.value; S.fBanding.n = 50; tundaBanding(); }
   if (t.id === 'cariBrg') { S.fBarang.q = t.value; S.fBarang.n = 50; tundaBarang(); }
   if (t.id === 'loginPin' || t.name === 'pin') t.value = t.value.replace(/\D/g, '');
   if (t.dataset.nota) { S.nota[t.dataset.nota] = t.dataset.nota === 'total' ? keAngka(t.value) : t.value; hitungNota(); }
