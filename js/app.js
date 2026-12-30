@@ -9,6 +9,7 @@ const S = {
   barang: [], peta: new Map(), kategori: [],
   jual: new Map(),      // cache penjualan per rentang tanggal
   lokal: new Map(),     // penjualan & pembatalan dari perangkat ini
+  tumpuk: [],           // semua foto nota yang sedang dikerjakan; S.nota = yang sedang dibuka
   beli: null, beliLain: new Map(), alias: [], harga: [], pengguna: [], siapLanjut: false,
   krj: [], hal: '', riwayatHal: [],
   fJual: { q: '', k: '', n: 60 }, fCek: { q: '' }, fBarang: { q: '', k: '', a: 'aktif', n: 50 },
@@ -350,7 +351,7 @@ function keluarPaksa(pesan) {
   tutupSemua();
   S.token = ''; S.u = null; sesiTulis(null);
   S.barang = []; S.peta.clear(); S.jual.clear(); S.lokal.clear(); S.harga = []; S.alias = []; S.beli = null; S.beliLain.clear(); hargaLain.clear();
-  S.pengguna = []; S.nota = null; S.siapLanjut = false; S.notaAkhir = null; S.form = null; S.hal = ''; S.fJual.q = S.fJual.k = S.fCek.q = S.fBarang.q = S.fBarang.k = '';
+  S.pengguna = []; S.nota = null; S.tumpuk = []; S.siapLanjut = false; S.notaAkhir = null; S.form = null; S.hal = ''; S.fJual.q = S.fJual.k = S.fCek.q = S.fBarang.q = S.fBarang.k = '';
   $$('.hal').forEach(h => { h.innerHTML = ''; h.classList.remove('aktif'); });
   $('#cetak').innerHTML = '';
   $('#aplikasi').hidden = true;
@@ -825,33 +826,91 @@ function halFoto(el) {
   if (N && N.tahap === 'periksa') { halPeriksa(el); return; }
   if (N && N.tahap === 'selesai') {
     const r = N.hasil;
-    el.innerHTML = '<div class="sempit tumpuk">' + langkah(3) + '<div class="kartu tengah tumpuk" style="padding:32px 16px"><div class="sukses">' + ikon('circle-check') + '</div><h1>Nota tersimpan</h1><p>' + (r.ulang ? 'Nota ini sudah tersimpan sebelumnya.' : r.diperbarui + ' harga diperbarui, ' + r.baru + ' barang baru ditambahkan') + '</p>' + (r.notaLama ? '<p class="info kuning">Tanggal nota ini lebih lama, jadi ' + r.notaLama + ' harga beli tidak diubah.</p>' : '') + '<button class="tbl kuning" data-aksi="notaBaru">' + ikon('camera') + 'Foto Nota Lagi</button>' + (admin() ? '<button class="tbl garis" data-hal="barang">Lihat Data Barang</button>' : '<button class="tbl garis" data-hal="pembelian">Lihat Riwayat Pembelian</button>') + '</div></div>';
+    el.innerHTML = '<div class="sempit tumpuk">' + langkah(3) + '<div class="kartu tengah tumpuk" style="padding:32px 16px"><div class="sukses">' + ikon('circle-check') + '</div><h1>Nota tersimpan</h1><p>' + (r.ulang ? 'Nota ini sudah tersimpan sebelumnya.' : r.diperbarui + ' harga diperbarui, ' + r.baru + ' barang baru ditambahkan') + '</p>' + (r.notaLama ? '<p class="info kuning">Tanggal nota ini lebih lama, jadi ' + r.notaLama + ' harga beli tidak diubah.</p>' : '') + (sisaNota() ? '<button class="tbl utama" data-aksi="notaLanjut">' + ikon('arrow-right') + 'Lanjut Nota Berikutnya (' + sisaNota() + ' lagi)</button>' : '<button class="tbl kuning" data-aksi="notaBaru">' + ikon('camera') + 'Foto Nota Lagi</button>') + (admin() ? '<button class="tbl garis" data-hal="barang">Lihat Data Barang</button>' : '<button class="tbl garis" data-hal="pembelian">Lihat Riwayat Pembelian</button>') + '</div></div>';
     return;
   }
   let isi;
   if (!N) {
-    isi = '<div class="kartu tumpuk"><div class="jatuh">' + ikon('camera') + '<h2>Foto Nota Belanja</h2><p class="kecil">Ambil foto nota supplier untuk memperbarui harga beli dan data barang secara otomatis.</p></div><button class="tbl utama" data-aksi="ambilFoto">' + ikon('camera') + 'Ambil Foto</button><button class="tbl garis" data-aksi="pilihFoto">' + ikon('images') + 'Pilih dari Galeri</button><button class="tbl polos" data-aksi="manual">Isi Manual tanpa Foto</button></div><div class="info" style="align-items:center"><span class="bulat" style="background:var(--kuning);color:#1F2937">' + ikon('lightbulb') + '</span>Nota rata, terang, dan semua tulisan terlihat</div>' +
+    isi = '<div class="kartu tumpuk"><div class="jatuh">' + ikon('camera') + '<h2>Foto Nota Belanja</h2><p class="kecil">Ambil foto nota supplier untuk memperbarui harga beli dan data barang secara otomatis.</p></div><button class="tbl utama" data-aksi="ambilFoto">' + ikon('camera') + 'Ambil Foto</button><button class="tbl garis" data-aksi="pilihFoto">' + ikon('images') + 'Pilih dari Galeri <span class="kecil">(bisa beberapa)</span></button><button class="tbl polos" data-aksi="manual">Isi Manual tanpa Foto</button></div><div class="info" style="align-items:center"><span class="bulat" style="background:var(--kuning);color:#1F2937">' + ikon('lightbulb') + '</span>Nota rata, terang, dan semua tulisan terlihat</div>' +
       (S.set.ai ? '' : !admin() ? '<div class="info kuning">' + ikon('triangle-alert') + '<span class="lebar">Pembaca Nota AI belum diatur. Minta admin mengaturnya, atau isi nota secara manual.</span></div>' : '<button class="info kuning" style="align-items:center;text-align:left;width:100%" data-hal="pengaturan">' + ikon('triangle-alert') + '<span class="lebar">Pembaca Nota AI belum diatur. Ketuk untuk mengisi kunci API, atau isi nota secara manual.</span></button>');
   } else {
-    const baca = N.tahap === 'baca';
+    const baca = N.tahap === 'baca' || N.tahap === 'antre';
     isi = '<div class="kartu tumpuk"><div class="foto-pratinjau ' + (baca ? 'pindai' : '') + '"><img src="' + N.foto + '" alt="Foto nota"></div>' +
-      (baca ? '<div class="tengah" role="status"><h2>Sedang membaca nota...</h2><p class="kecil">Tunggu sebentar. Anda boleh membuka menu lain.</p></div>'
-        : (N.galat ? '<div class="info merah">' + ikon('circle-alert') + '<span><b>Nota gagal dibaca</b><br>' + esc(N.galat) + '</span></div><button class="tbl utama" data-aksi="bacaNota">' + ikon('refresh-cw') + 'Coba Lagi</button><button class="tbl garis" data-aksi="manual">Isi Manual</button>' : '<button class="tbl utama" data-aksi="bacaNota">' + ikon('sparkles') + 'Baca Nota</button>') + '<button class="tbl" data-aksi="gantiFoto">Ganti Foto</button>') + '</div>';
+      (baca ? '<div class="tengah" role="status"><h2>' + (N.tahap === 'antre' ? 'Menunggu giliran dibaca...' : 'Sedang membaca nota...') + '</h2><p class="kecil">Tunggu sebentar. Anda boleh membuka menu lain.</p></div>'
+        : (N.galat ? '<div class="info merah">' + ikon('circle-alert') + '<span><b>Nota gagal dibaca</b><br>' + esc(N.galat) + '</span></div><button class="tbl utama" data-aksi="bacaNota">' + ikon('refresh-cw') + 'Coba Lagi</button><button class="tbl garis" data-aksi="manual">Isi Manual</button>' : '<button class="tbl utama" data-aksi="bacaNota">' + ikon('sparkles') + 'Baca Nota</button>') + '<button class="tbl" data-aksi="gantiFoto">' + (S.tumpuk.length > 1 ? 'Buang Foto Ini' : 'Ganti Foto') + '</button>') + '</div>';
   }
   el.innerHTML = '<div class="sempit tumpuk">' + langkah(1) + isi + '</div>';
+}
+/* Beberapa foto sekaligus: tiap foto = satu nota, dibaca bergiliran di latar belakang. */
+const MAKS_FOTO = 20;
+const sisaNota = () => S.tumpuk.filter(n => n.tahap !== 'selesai').length;
+function stripNota(el) {
+  const lama = $('#stripNota');
+  if (lama) lama.remove();
+  if (S.tumpuk.length < 2) return;
+  const tanda = { antre: ['clock', 'menunggu'], baca: ['refresh-cw', 'dibaca...'], foto: ['camera', 'belum dibaca'], siap: ['circle-check', 'siap diperiksa'], periksa: ['pencil', 'diperiksa'], selesai: ['check', 'tersimpan'] };
+  el.insertAdjacentHTML('afterbegin', '<div id="stripNota" class="tumpuk rapat" style="margin-bottom:16px"><p class="kecil" role="status">' + S.tumpuk.filter(n => n.tahap === 'selesai').length + ' dari ' + S.tumpuk.length + ' nota tersimpan</p><div class="chip-deret" role="group" aria-label="Pilih nota">' +
+    S.tumpuk.map((n, i) => { const t = n.galat ? ['circle-alert', 'gagal dibaca'] : tanda[n.tahap]; return '<button class="chip" data-aksi="bukaNota" data-i="' + i + '" aria-pressed="' + (n === S.nota) + '">' + ikon(t[0], 's') + 'Nota ' + (i + 1) + ' · ' + t[1] + '</button>'; }).join('') +
+    '<button class="chip" data-aksi="pilihFoto">' + ikon('plus', 's') + 'Tambah Foto</button></div></div>');
+}
+const segarStrip = () => { if (S.hal === 'foto') stripNota($('#hal-foto')); };
+/** Hasil bacaan baru dicocokkan saat nota dibuka, supaya barang baru dari nota sebelumnya ikut dikenali. */
+function siapkanNota(N) {
+  if (N.tahap === 'siap') {
+    N.tahap = 'periksa';
+    N.baris = N.mentah.map(b => cocokkan({ kunci: uuid(), namaNota: b.nama, bc: b.barcode, jumlah: b.jumlah, kemasan: b.kemasan, isi: b.isi, harga: b.harga, subtotal: b.subtotal }));
+    delete N.mentah;
+  } else if (N.tahap === 'periksa') {
+    N.baris.forEach(x => { const b = x.status === 'BARU' && S.barang.find(y => rapat(y.n) === rapat(x.baru.n)); if (b) { const kode = x.kode; pakaiBarang(x, b); if (kode) x.kode = kode; } });
+  }
+}
+function bukaNota(N) {
+  if (!N || N === S.nota) return;
+  if (S.nota && S.nota.simpan) { toast('Tunggu, nota sedang disimpan', 'info'); return; }
+  S.nota = N;
+  siapkanNota(N);
+  gambar(); $('#isi').scrollTop = 0;
+}
+/** Nota berikutnya yang belum tersimpan; yang sudah siap diperiksa didahulukan. */
+const notaBerikut = () => S.tumpuk.find(n => n.tahap === 'periksa' || n.tahap === 'siap') || S.tumpuk.find(n => n.tahap !== 'selesai') || null;
+/** Membuang nota yang sedang dibuka, lalu pindah ke nota lain bila ada. */
+function buangNota() {
+  if (S.nota.simpan) { toast('Tunggu, nota sedang disimpan', 'info'); return; }
+  lepasFoto();
+  const i = S.tumpuk.indexOf(S.nota);
+  S.tumpuk = S.tumpuk.filter(n => n !== S.nota);
+  S.nota = null;
+  if (!sisaNota()) S.tumpuk = [];
+  const N = S.tumpuk[i] && S.tumpuk[i].tahap !== 'selesai' ? S.tumpuk[i] : notaBerikut();
+  if (N) bukaNota(N); else gambar();
+}
+async function terimaFoto(berkas) {
+  const semua = Array.from(berkas);
+  const tambah = S.tumpuk.length > 1;
+  const muatan = tambah ? MAKS_FOTO - S.tumpuk.length : MAKS_FOTO;
+  if (semua.length > muatan) toast('Paling banyak ' + MAKS_FOTO + ' foto sekaligus. ' + (semua.length - Math.max(muatan, 0)) + ' foto tidak ikut.', 'awas');
+  if (semua.length > 1) toast('Menyiapkan foto...', 'info');
+  const u = S.u;
+  let gagal = 0;
+  const baru = [];
+  for (const b of semua.slice(0, Math.max(muatan, 0))) {
+    try { baru.push({ tahap: 'foto', id: uuid(), foto: await kecilkan(b), idFoto: '' }); } catch (e) { gagal++; }
+  }
+  if (S.u !== u) return;
+  if (gagal) toast(semua.length > 1 ? gagal + ' foto tidak bisa dibuka' : 'Foto tidak bisa dibuka. Pilih foto lain.', 'galat');
+  if (!baru.length) return;
+  if (tambah && S.tumpuk.length > 1) S.tumpuk = S.tumpuk.concat(baru); else { S.tumpuk = baru; S.nota = baru[0]; }
+  if (S.tumpuk.length > 1 && S.set.ai) baru.forEach(n => { n.tahap = 'antre'; });
+  if (S.hal === 'foto') { if (S.nota === baru[0] || S.nota.tahap === 'selesai') gambar(); else segarStrip(); }
+  jalankanBaca();
 }
 function pilihBerkas(kamera) {
   const i = document.createElement('input');
   i.type = 'file'; i.accept = 'image/*'; i.id = 'berkasNota'; i.hidden = true;
-  if (kamera) i.setAttribute('capture', 'environment');
+  if (kamera) i.setAttribute('capture', 'environment'); else i.multiple = true;
   $$('#berkasNota').forEach(x => x.remove());
   document.body.append(i);
-  i.onchange = async () => {
-    const b = i.files[0];
-    i.remove();
-    if (!b) return;
-    try { S.nota = { tahap: 'foto', id: uuid(), foto: await kecilkan(b), idFoto: '' }; if (S.hal === 'foto') gambar(); } catch (e) { toast('Foto tidak bisa dibuka. Pilih foto lain.', 'galat'); }
-  };
+  i.onchange = () => { i.remove(); if (i.files.length) terimaFoto(i.files); };
   i.click();
 }
 function kecilkan(berkas) {
@@ -871,28 +930,42 @@ function kecilkan(berkas) {
     g.src = u;
   });
 }
-async function bacaNota() {
-  const N = S.nota;
-  N.tahap = 'baca'; N.galat = ''; gambar();
+function bacaNota() { S.nota.tahap = 'antre'; S.nota.galat = ''; jalankanBaca(); gambar(); }
+let sedangBaca = false;
+async function jalankanBaca() {
+  if (sedangBaca) return;
+  sedangBaca = true;
+  try {
+    for (let N = S.tumpuk.find(n => n.tahap === 'antre'); N; N = S.tumpuk.find(n => n.tahap === 'antre')) await bacaSatu(N);
+  } finally { sedangBaca = false; }
+}
+async function bacaSatu(N) {
+  N.tahap = 'baca'; N.galat = '';
+  if (S.nota === N && S.hal === 'foto') gambar(); else segarStrip();
+  const masih = () => S.tumpuk.includes(N) && N.tahap === 'baca';
   try {
     const d = await panggil('bacaNota', { foto: N.foto, idFoto: N.idFoto || '' }, 150000);
-    if (S.nota !== N) return;
+    if (!masih()) { if (S.u && !S.tumpuk.includes(N)) panggil('buangFoto', { idFoto: d.idFoto }).catch(() => {}); return; }
     N.idFoto = d.idFoto;
     if (d.gagal) throw new Error(d.gagal);
     const n = d.nota;
-    Object.assign(N, { tahap: 'periksa', supplier: n.supplier, tgl: n.tanggal && n.tanggal <= hariIni() ? n.tanggal : '', no: n.no, total: n.total });
-    N.baris = n.barang.map(b => cocokkan({ kunci: uuid(), namaNota: b.nama, bc: b.barcode, jumlah: b.jumlah, kemasan: b.kemasan, isi: b.isi, harga: b.harga, subtotal: b.subtotal }));
-    if (S.hal !== 'foto') toast('Nota selesai dibaca. Buka Foto Nota untuk memeriksa.', 'info');
+    Object.assign(N, { tahap: 'siap', supplier: n.supplier, tgl: n.tanggal && n.tanggal <= hariIni() ? n.tanggal : '', no: n.no, total: n.total, mentah: n.barang });
   } catch (e) {
-    if (S.nota !== N || e.kode === 'SESI') return;
+    if (!masih() || e.kode === 'SESI') return;
     N.tahap = 'foto'; N.galat = e.message;
-    if (S.hal !== 'foto') toast('Nota gagal dibaca', 'galat');
   }
-  if (S.hal === 'foto') { gambar(); $('#isi').scrollTop = 0; }
+  if (S.nota === N) siapkanNota(N);
+  if (S.hal !== 'foto') {
+    if (S.tumpuk.length < 2) { if (N.galat) toast('Nota gagal dibaca', 'galat'); else toast('Nota selesai dibaca. Buka Foto Nota untuk memeriksa.', 'info'); } else if (!S.tumpuk.some(n => n.tahap === 'antre')) {
+      const g = S.tumpuk.filter(n => n.galat).length;
+      toast('Semua foto nota selesai dibaca' + (g ? ', ' + g + ' gagal' : '') + '. Buka Foto Nota untuk memeriksa.', g ? 'awas' : 'info');
+    }
+  } else if (S.nota === N) { gambar(); $('#isi').scrollTop = 0; } else segarStrip();
 }
 function isiManual() {
   const N = S.nota || { id: uuid(), foto: '', idFoto: '' };
-  Object.assign(N, { tahap: 'periksa', supplier: '', tgl: hariIni(), no: '', total: 0, baris: [] });
+  Object.assign(N, { tahap: 'periksa', supplier: '', tgl: hariIni(), no: '', total: 0, baris: [], galat: '' });
+  if (!S.tumpuk.includes(N)) S.tumpuk = [N];
   S.nota = N; gambar(); $('#isi').scrollTop = 0;
 }
 const barisKosong = () => ({ kunci: uuid(), namaNota: '', status: 'CEK', idBarang: '', jumlah: 1, kemasan: '', isi: 0, harga: 0, subtotal: 0, baru: null });
@@ -1119,7 +1192,8 @@ function pilihBarang(r) {
 async function simpanNota(paksa) {
   const N = S.nota;
   const t = $('#tblNota');
-  if (N.baris.some(kurangApa)) return;
+  if (N.simpan || N.baris.some(kurangApa)) return;
+  N.simpan = true;
   muat(t, true);
   try {
     if (N.foto && !N.idFoto) N.idFoto = (await panggil('bacaNota', { foto: N.foto, hanyaSimpan: true })).idFoto;
@@ -1137,9 +1211,10 @@ async function simpanNota(paksa) {
       S.beliLain.clear(); hargaLain.clear();
       pasangPemasok(); tampilLonceng();
     }
-    N.tahap = 'selesai'; N.hasil = r; N.foto = '';
+    N.simpan = false; N.tahap = 'selesai'; N.hasil = r; N.foto = '';
     if (S.hal === 'foto') { gambar(); $('#isi').scrollTop = 0; } else toast('Nota tersimpan');
   } catch (e) {
+    N.simpan = false;
     if (e.kode === 'SESI') return;
     muat(t, false); hitungNota();
     if (e.kode !== 'GANDA') toast(e.message, 'galat');
@@ -1434,7 +1509,7 @@ function pasangTema(t) { document.documentElement.dataset.theme = t; simpanL('te
 
 /* ---------- 18. Satu pengendali untuk semua ketukan ---------- */
 const GAMBAR = {
-  jual: halJual, nota: halNota, cek: halCek, riwayat: halRiwayat, beranda: halBeranda, foto: halFoto, barang: halBarang, form: halForm,
+  jual: halJual, nota: halNota, cek: halCek, riwayat: halRiwayat, beranda: halBeranda, foto: el => { halFoto(el); stripNota(el); }, barang: halBarang, form: halForm,
   pembelian: halPembelian, laporan: halLaporan, pengguna: halPengguna, pengaturan: halPengaturan, lainnya: halLainnya
 };
 const barisDari = t => S.nota.baris.find(r => r.kunci === t.closest('[data-kunci]').dataset.kunci);
@@ -1467,9 +1542,11 @@ const AKSI = {
   pilihFoto: () => pilihBerkas(false),
   bacaNota: () => bacaNota(),
   manual: () => isiManual(),
-  gantiFoto: () => { lepasFoto(); S.nota = null; gambar(); },
-  notaBaru: () => { S.nota = null; gambar(); },
-  batalNota: async () => { if (await tanya('Batalkan nota ini?', 'Hasil bacaan dan perubahan Anda akan dibuang.', 'Buang', true)) { lepasFoto(); S.nota = null; gambar(); } },
+  gantiFoto: () => buangNota(),
+  notaBaru: () => { S.nota = null; S.tumpuk = []; gambar(); },
+  bukaNota: t => bukaNota(S.tumpuk[Number(t.dataset.i)]),
+  notaLanjut: () => bukaNota(notaBerikut()),
+  batalNota: async () => { if (await tanya('Batalkan nota ini?', 'Hasil bacaan dan perubahan Anda akan dibuang.', 'Buang', true)) buangNota(); },
   simpanNota: () => simpanNota(false),
   tambahBaris: () => { const r = barisKosong(); S.nota.baris.push(r); $('#kartuNota').insertAdjacentHTML('beforeend', kartuBaris(r)); hitungNota(); pilihBarang(r); },
   hapusBaris: t => { const r = barisDari(t); S.nota.baris = S.nota.baris.filter(x => x !== r); t.closest('[data-kunci]').remove(); hitungNota(); },
@@ -1562,7 +1639,7 @@ document.addEventListener('keydown', e => {
 });
 $('#formLogin').addEventListener('submit', masuk);
 window.addEventListener('online', () => { jeda = 0; kirimAntre(); });
-window.addEventListener('beforeunload', e => { if (S.nota && S.nota.tahap === 'periksa') e.preventDefault(); });
+window.addEventListener('beforeunload', e => { if (S.tumpuk.some(n => n.tahap === 'periksa' || n.tahap === 'siap') || (S.tumpuk.length > 1 && sisaNota())) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) { sinkron(); kirimAntre(); } });
 setInterval(() => { if (!document.hidden && S.token) { sinkron(); pasangMerek(); } }, 90000);
 /* Tombol kembali Android: tutup dialog dulu, lalu mundur satu halaman. */
