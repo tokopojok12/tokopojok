@@ -207,3 +207,10 @@ dialog { border: 0; padding: 0; color: inherit; background: var(--kartu); width:
 .pilih-hj input { width: 22px; height: 22px; accent-color: var(--hijau); flex: none; }
 .pilih-hj:has(input:checked) { border-color: var(--hijau); background: var(--hijau-lembut); color: var(--hijau-pil); } .pilih-hj:has(input:disabled) { opacity: .55; cursor: not-allowed; }
 .pilih-hj:has(input:focus-visible) { outline: 3px solid var(--hijau); outline-offset: 2px; }
+
+/* Kemasan & supplier di Data Barang */
+.kmsn { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.bc-nama { display: none; font-weight: 400; }
+@media (min-width: 768px) { .kmsn { min-width: 150px; } .tabel-brg td.judul { min-width: 150px; } .tabel-brg th, .tabel-brg td, .tabel-brg td.judul { padding-left: 10px; padding-right: 10px; } }
+/* Laptop: barcode pindah ke bawah nama supaya kolom kemasan muat */
+@media (min-width: 768px) and (max-width: 1439px) { .tabel-brg th:nth-child(2), .tabel-brg td[data-l="Barcode"] { display: none; } .bc-nama { display: inline; } }

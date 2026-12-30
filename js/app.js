@@ -653,10 +653,49 @@ function kemasanBarang(b) {
   S.alias.forEach(a => { if (a.id === b.id && a.i > 1) m.set(rapat(a.k) + '|' + a.i, { k: a.k ? a.k[0].toUpperCase() + a.k.slice(1) : 'Kemasan', i: a.i, h: Math.round(b.hj * a.i) }); });
   return Array.from(m.values()).sort((x, y) => x.i - y.i);
 }
+/** Harga beli terakhir barang ini dari tiap supplier, termurah di atas. */
+let memoSup = {};
+function supplierBarang(id) {
+  if (memoSup.a !== S.banding) {
+    const per = new Map();
+    (S.banding || []).forEach(x => {
+      if (!per.has(x.id)) per.set(x.id, new Map());
+      const m = per.get(x.id);
+      const k = kunciSup(x.s);
+      if (!m.has(k) || x.t >= m.get(k).t) m.set(k, x);
+    });
+    const m = new Map();
+    per.forEach((v, k) => m.set(k, Array.from(v.values()).sort((x, y) => x.hb - y.hb || y.t.localeCompare(x.t))));
+    memoSup = { a: S.banding, m };
+  }
+  return memoSup.m.get(id) || [];
+}
+const namaKemasan = (x, s) => x.i === 1 ? 'per ' + esc(s) : esc(x.k ? x.k[0].toUpperCase() + x.k.slice(1) : 'Kemasan') + ' isi ' + qty(x.i);
+/** Ringkas untuk tabel Data Barang. */
+function selKemasan(b) {
+  if (!S.banding) return S.bandingGalat ? '—' : '<span class="kecil">Memuat...</span>';
+  const d = supplierBarang(b.id);
+  return d.length ? '<span class="kmsn">' + d.slice(0, 3).map(x => '<span><b class="tebal">' + rp(x.h) + '</b> <span class="kecil">' + namaKemasan(x, b.s) + '<br>' + esc(x.s) + '</span></span>').join('') + (d.length > 3 ? '<span class="kecil">+' + (d.length - 3) + ' supplier lagi</span>' : '') + '</span>' : '—';
+}
+/** Lengkap untuk halaman Ubah Barang. */
+function kemasanForm() {
+  const el = $('#kemasanForm');
+  const b = S.form;
+  if (!el || !b) return;
+  const d = supplierBarang(b.id);
+  el.innerHTML = !S.banding ? (S.bandingGalat ? '<p class="galat">' + esc(S.bandingGalat) + '</p>' : rangka(1)) : !d.length ? '<p class="kecil">Belum ada nota pembelian untuk barang ini.</p>'
+    : d.map((x, i) => '<div class="krj"><div class="baris antara"><b class="tebal pecah lebar">' + esc(x.s) + '</b>' + (d.length > 1 && !i ? pil('hijau', 'circle-check', 'Termurah') : '') + '</div><div class="baris antara"><span class="kecil">Beli ' + namaKemasan(x, b.s) + '</span><b class="tebal">' + rp(x.h) + '</b></div>' + (x.i === 1 ? '' : '<div class="baris antara"><span class="kecil">Beli per ' + esc(b.s) + '</span><span>' + rp(x.hb) + '</span></div>' + (b.hj ? '<div class="baris antara"><span class="kecil">Jual ' + namaKemasan(x, b.s) + '</span><span>' + rp(b.hj * x.i) + '</span></div>' : '')) + '<p class="kecil">Nota ' + tgl(x.t) + '</p></div>').join('');
+}
+/** Harga beli di Cek Harga hanya untuk admin; server juga tidak mengirim harga beli barang ke kasir. */
+function beliCek(b, kemasan) {
+  if (!admin()) return '';
+  const baris = (l, h) => '<div class="baris antara"><span class="pecah">' + l + '</span><b class="tebal">' + rp(h) + '</b></div>';
+  return '<div class="tumpuk rapat hj"><b class="tebal">Harga beli</b>' + (b.hb ? baris('per ' + esc(b.s), b.hb) + kemasan.map(x => baris(esc(x.k) + ' <span class="kecil">isi ' + qty(x.i) + ' ' + esc(b.s) + '</span>', b.hb * x.i)).join('') : '<p class="kecil">Belum ada harga beli.</p>') + '</div>';
+}
 function kartuHarga(b) {
-  const kemasan = b.hj ? kemasanBarang(b) : [];
+  const kemasan = kemasanBarang(b);
   return '<div class="kartu tumpuk" style="padding:24px"><div class="baris antara">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Stok kosong') : '<span></span>') + '<span class="kecil">' + esc(b.bc) + '</span></div><h1 class="pecah">' + esc(b.n) + '</h1>' +
-    (b.hj ? '<div><p class="harga-raksasa">' + rp(b.hj) + '</p><p class="kecil">per ' + esc(b.s) + '</p></div>' + (kemasan.length ? '<div class="tumpuk rapat hj"><b class="tebal">Harga per kemasan</b>' + kemasan.map(x => '<div class="baris antara"><span class="pecah">' + esc(x.k) + ' <span class="kecil">isi ' + qty(x.i) + ' ' + esc(b.s) + '</span></span><span class="brg-h">' + rp(x.h) + '</span></div>').join('') + '</div>' : '') + '<button class="tbl utama" data-aksi="tambahCek" data-id="' + esc(b.id) + '">' + ikon('shopping-cart') + 'Tambah ke Penjualan</button>' : '<p class="info kuning">Harga belum diatur</p>') + (S.banding && S.banding.some(x => x.id === b.id) ? '<button class="tbl polos" data-aksi="bandingBarang" data-id="' + esc(b.id) + '">' + ikon('store') + 'Bandingkan harga supplier</button>' : '') + '</div>';
+    (b.hj ? '<div><p class="harga-raksasa">' + rp(b.hj) + '</p><p class="kecil">per ' + esc(b.s) + '</p></div>' + (kemasan.length ? '<div class="tumpuk rapat hj"><b class="tebal">Harga per kemasan</b>' + kemasan.map(x => '<div class="baris antara"><span class="pecah">' + esc(x.k) + ' <span class="kecil">isi ' + qty(x.i) + ' ' + esc(b.s) + '</span></span><span class="brg-h">' + rp(x.h) + '</span></div>').join('') + '</div>' : '') + beliCek(b, kemasan) + '<button class="tbl utama" data-aksi="tambahCek" data-id="' + esc(b.id) + '">' + ikon('shopping-cart') + 'Tambah ke Penjualan</button>' : '<p class="info kuning">Harga jual belum diatur</p>' + beliCek(b, kemasan)) + (S.banding && S.banding.some(x => x.id === b.id) ? '<button class="tbl polos" data-aksi="bandingBarang" data-id="' + esc(b.id) + '">' + ikon('store') + 'Bandingkan harga supplier</button>' : '') + '</div>';
 }
 function hasilCek() {
   const el = $('#hasilCek');
@@ -665,7 +704,7 @@ function hasilCek() {
   const tepat = q && cariBarcode(q);
   const d = tepat ? [tepat] : q ? cariBarang(q).filter(b => b.a) : [];
   el.innerHTML = !q ? kosong('tag', 'Harga tampil di sini', 'Ketik nama barang atau scan barcodenya.') : !d.length ? kosong('search', 'Barang tidak ditemukan', 'Coba nama lain') : d.length === 1 ? kartuHarga(d[0])
-    : '<div class="tumpuk" style="gap:12px">' + d.slice(0, 40).map(b => '<button class="kartu baris antara" data-aksi="lihatHarga" data-id="' + esc(b.id) + '" style="display:flex"><span class="lebar"><b class="tebal pecah">' + esc(b.n) + '</b><br><span class="kecil">' + esc(b.s) + (b.hj ? kemasanBarang(b).map(x => '<br>' + esc(x.k) + ' isi ' + qty(x.i) + ': ' + rp(x.h)).join('') : '') + '</span></span><span class="brg-h">' + (b.hj ? rp(b.hj) : '—') + '</span></button>').join('') + '</div>';
+    : '<div class="tumpuk" style="gap:12px">' + d.slice(0, 40).map(b => '<button class="kartu baris antara" data-aksi="lihatHarga" data-id="' + esc(b.id) + '" style="display:flex"><span class="lebar"><b class="tebal pecah">' + esc(b.n) + '</b><br><span class="kecil">' + esc(b.s) + (b.hj ? kemasanBarang(b).map(x => '<br>' + esc(x.k) + ' isi ' + qty(x.i) + ': ' + rp(x.h)).join('') : '') + (admin() && b.hb ? '<br>Harga beli: ' + rp(b.hb) : '') + '</span></span><span class="brg-h">' + (b.hj ? rp(b.hj) : '—') + '</span></button>').join('') + '</div>';
 }
 
 /* ---------- 10. Scan barcode kamera ---------- */
@@ -1248,7 +1287,7 @@ function tabelBarang() {
   const aktif = f.a === 'aktif';
   const d = cariBarang(f.q, f.k, S.barang.filter(b => b.a === aktif));
   $('#chipBrg').innerHTML = [''].concat(S.kategori).map(k => '<button class="chip" data-aksi="saring" data-f="fBarang" data-n="k" data-v="' + esc(k) + '" aria-pressed="' + (f.k === k && aktif) + '">' + esc(k || 'Semua (' + S.barang.filter(b => b.a).length + ')') + '</button>').join('') + '<button class="chip" data-aksi="saringNonaktif" aria-pressed="' + !aktif + '">Nonaktif</button>';
-  $('#tabelBrg').innerHTML = d.length ? '<div class="bungkus-tabel"><table class="tabel"><thead><tr><th>Nama</th><th>Barcode</th><th>Kategori</th><th class="r">Harga Beli</th><th class="r">Harga Jual</th><th>Stok</th><th>Diperbarui</th><th>Aksi</th></tr></thead><tbody>' + d.slice(0, f.n).map(b => '<tr data-aksi="ubahBarang" data-id="' + esc(b.id) + '"><td class="judul pecah">' + esc(b.n) + (b.hj && b.hj < b.hb ? '<br>' + pil('merah', 'circle-alert', 'Jual di bawah harga beli') : '') + '</td><td data-l="Barcode" class="pecah">' + esc(b.bc || '—') + '</td><td data-l="Kategori"><span class="pil hijau">' + esc(b.k) + '</span></td><td data-l="Harga Beli" class="r">' + (b.hb ? rp(b.hb) : '—') + '</td><td data-l="Harga Jual" class="r tebal">' + (b.hj ? rp(b.hj) : 'Belum diatur') + '</td><td data-l="Stok">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Kosong') : qty(b.st) + ' ' + esc(b.s)) + '</td><td data-l="Diperbarui">' + tgl(b.up) + '</td><td class="kol-aksi"><button class="tbl-ikon" data-aksi="ubahBarang" data-id="' + esc(b.id) + '" aria-label="Ubah ' + esc(b.n) + '">' + ikon('pencil', 'm') + '</button></td></tr>').join('') + '</tbody></table></div>' + tombolLagi(d.length, f, 'fBarang')
+  $('#tabelBrg').innerHTML = d.length ? '<div class="bungkus-tabel"><table class="tabel tabel-brg"><thead><tr><th>Nama</th><th>Barcode</th><th>Kategori</th><th class="r">Harga Beli</th><th class="r">Harga Jual</th><th>Kemasan & Supplier</th><th>Stok</th><th>Diperbarui</th><th>Aksi</th></tr></thead><tbody>' + d.slice(0, f.n).map(b => '<tr data-aksi="ubahBarang" data-id="' + esc(b.id) + '"><td class="judul pecah">' + esc(b.n) + (b.bc ? '<br><span class="kecil bc-nama">' + esc(b.bc) + '</span>' : '') + (b.hj && b.hj < b.hb ? '<br>' + pil('merah', 'circle-alert', 'Jual di bawah harga beli') : '') + '</td><td data-l="Barcode" class="pecah">' + esc(b.bc || '—') + '</td><td data-l="Kategori"><span class="pil hijau">' + esc(b.k) + '</span></td><td data-l="Harga Beli" class="r">' + (b.hb ? rp(b.hb) : '—') + '</td><td data-l="Harga Jual" class="r tebal">' + (b.hj ? rp(b.hj) : 'Belum diatur') + '</td><td data-l="Kemasan & Supplier">' + selKemasan(b) + '</td><td data-l="Stok">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Kosong') : qty(b.st) + ' ' + esc(b.s)) + '</td><td data-l="Diperbarui">' + tgl(b.up) + '</td><td class="kol-aksi"><button class="tbl-ikon" data-aksi="ubahBarang" data-id="' + esc(b.id) + '" aria-label="Ubah ' + esc(b.n) + '">' + ikon('pencil', 'm') + '</button></td></tr>').join('') + '</tbody></table></div>' + tombolLagi(d.length, f, 'fBarang')
     : f.q || f.k || !aktif ? kosong('search', 'Barang tidak ditemukan', 'Coba kata lain.') : kosong('package', 'Belum ada barang', 'Foto nota supplier, barang terisi otomatis.', '<button class="tbl kuning" data-hal="foto">' + ikon('camera') + 'Foto Nota Pertama</button>');
 }
 function bukaForm(id) {
@@ -1263,11 +1302,12 @@ function halForm(el) {
   if (!b) { buka('barang', { kembali: true }); return; }
   if ($('form', el)) return;
   const f = (n, l, v, x) => '<label class="kolom"><span>' + l + '</span><input name="' + n + '" value="' + esc(v) + '" ' + (x || '') + '></label>';
-  el.innerHTML = '<form class="sempit" novalidate><div class="baris" style="margin-bottom:16px"><button type="button" class="tbl-ikon" data-aksi="kembali" aria-label="Kembali">' + ikon('arrow-left') + '</button><h1>' + (b.lama ? 'Ubah Barang' : 'Tambah Barang') + '</h1></div><div class="tumpuk"><div class="kartu tumpuk"><h2>Informasi Utama</h2>' + f('n', 'Nama Barang', b.n, 'maxlength="100"') + '<label class="kolom"><span>Barcode (opsional)</span><span class="masukan"><input name="bc" value="' + esc(b.bc) + '" maxlength="40" autocomplete="off"><button type="button" class="tbl-ikon hijau" data-aksi="scanForm" aria-label="Scan barcode">' + ikon('scan-barcode') + '</button></span></label><div class="dua">' + f('k', 'Kategori', b.k, 'list="dlKategori" maxlength="40"') + f('s', 'Satuan Jual', b.s, 'list="dlSatuan" maxlength="20"') + '</div></div><div class="kartu tumpuk"><h2>Harga & Stok</h2>' + f('hb', 'Harga Beli per Satuan', b.hb ? rp(b.hb) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + f('hj', 'Harga Jual', b.hj ? rp(b.hj) : '', 'data-uang inputmode="numeric" placeholder="Rp0" style="font-weight:700;font-size:20px"') + '<div id="saranForm"></div>' + f('st', 'Stok (info saja)', koma(b.st), 'inputmode="decimal"') + '<p class="kecil">Stok kosong tetap bisa dijual.</p></div><div class="kartu baris antara"><div><b class="tebal">Barang aktif</b><p class="kecil">Tampil di kasir untuk dijual</p></div><span class="saklar"><input type="checkbox" name="a" aria-label="Barang aktif"' + (b.a ? ' checked' : '') + '><i></i></span></div>' + (b.lama ? '<div class="kartu tumpuk"><h2 class="baris">' + ikon('history') + 'Riwayat Harga</h2><div id="riwayatForm">' + rangka(1) + '</div></div>' : '') + '<p class="galat" id="galatForm" role="alert"></p></div><div class="bar-simpan"><button type="button" class="tbl" data-aksi="kembali">Batal</button><button class="tbl utama">Simpan</button></div></form>';
+  el.innerHTML = '<form class="sempit" novalidate><div class="baris" style="margin-bottom:16px"><button type="button" class="tbl-ikon" data-aksi="kembali" aria-label="Kembali">' + ikon('arrow-left') + '</button><h1>' + (b.lama ? 'Ubah Barang' : 'Tambah Barang') + '</h1></div><div class="tumpuk"><div class="kartu tumpuk"><h2>Informasi Utama</h2>' + f('n', 'Nama Barang', b.n, 'maxlength="100"') + '<label class="kolom"><span>Barcode (opsional)</span><span class="masukan"><input name="bc" value="' + esc(b.bc) + '" maxlength="40" autocomplete="off"><button type="button" class="tbl-ikon hijau" data-aksi="scanForm" aria-label="Scan barcode">' + ikon('scan-barcode') + '</button></span></label><div class="dua">' + f('k', 'Kategori', b.k, 'list="dlKategori" maxlength="40"') + f('s', 'Satuan Jual', b.s, 'list="dlSatuan" maxlength="20"') + '</div></div><div class="kartu tumpuk"><h2>Harga & Stok</h2>' + f('hb', 'Harga Beli per Satuan', b.hb ? rp(b.hb) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + f('hj', 'Harga Jual', b.hj ? rp(b.hj) : '', 'data-uang inputmode="numeric" placeholder="Rp0" style="font-weight:700;font-size:20px"') + '<div id="saranForm"></div>' + f('st', 'Stok (info saja)', koma(b.st), 'inputmode="decimal"') + '<p class="kecil">Stok kosong tetap bisa dijual.</p></div><div class="kartu baris antara"><div><b class="tebal">Barang aktif</b><p class="kecil">Tampil di kasir untuk dijual</p></div><span class="saklar"><input type="checkbox" name="a" aria-label="Barang aktif"' + (b.a ? ' checked' : '') + '><i></i></span></div>' + (b.lama ? '<div class="kartu tumpuk"><h2 class="baris">' + ikon('store') + 'Harga per Kemasan & Supplier</h2><div id="kemasanForm"></div></div><div class="kartu tumpuk"><h2 class="baris">' + ikon('history') + 'Riwayat Harga</h2><div id="riwayatForm">' + rangka(1) + '</div></div>' : '') + '<p class="galat" id="galatForm" role="alert"></p></div><div class="bar-simpan"><button type="button" class="tbl" data-aksi="kembali">Batal</button><button class="tbl utama">Simpan</button></div></form>';
   $('form', el).onsubmit = simpanForm;
   $('form', el).addEventListener('input', () => setTimeout(saranForm));
   saranForm();
   if (!b.lama) return;
+  kemasanForm();
   const tulis = d => { const r = $('#riwayatForm'); if (r && S.form === b) r.innerHTML = d.length ? '<div class="garis-waktu">' + d.slice().sort((x, y) => y.w.localeCompare(x.w)).slice(0, 12).map(x => '<div><p class="kecil">' + tgl(x.w) + (x.nt ? ' · dari nota' : '') + '</p><p>' + (x.j === 'BELI' ? 'Beli ' : 'Jual ') + rp(x.l) + ' → <b>' + rp(x.b) + '</b></p></div>').join('') + '</div>' : '<p class="kecil">Belum ada perubahan harga.</p>'; };
   const lokal = S.harga.filter(x => x.id === b.id);
   if (lokal.length) tulis(lokal);
@@ -1335,9 +1375,47 @@ function detailBeli(id) {
   let n = S.beli && S.beli.baris.find(x => x.id === id);
   S.beliLain.forEach(c => { if (!n && c) n = c.baris.find(x => x.id === id); });
   if (!n) return;
-  const d = dialog('Nota ' + (n.no || n.sup), '<div class="baris antara"><div><b class="tebal pecah">' + esc(n.sup) + '</b><p class="kecil">' + tgl(n.tgl) + '</p></div><b class="brg-h">' + rp(n.tot) + '</b></div>' + (n.ft ? '<button class="tbl garis" data-foto>' + ikon('images') + 'Lihat Foto Nota</button>' : '') + '<div>' + n.it.map(i => '<div class="krj"><div class="baris antara"><b class="tebal pecah">' + esc((S.peta.get(i.id) || i).n) + '</b><span class="tebal">' + rp(i.sub) + '</span></div><p class="kecil">' + qty(i.q) + ' ' + esc(i.k) + ' × ' + rp(i.h) + ' · isi ' + qty(i.i) + ' · ' + rp(i.hb) + ' per satuan</p></div>').join('') + '</div>');
+  const d = dialog('Nota ' + (n.no || n.sup), '<div class="baris antara"><div><b class="tebal pecah">' + esc(n.sup) + '</b><p class="kecil">' + tgl(n.tgl) + '</p></div><b class="brg-h">' + rp(n.tot) + '</b></div>' + (n.ft ? '<button class="tbl garis" data-foto>' + ikon('images') + 'Lihat Foto Nota</button>' : '') + '<div>' + n.it.map(i => '<div class="krj"><div class="baris antara"><b class="tebal pecah">' + esc((S.peta.get(i.id) || i).n) + '</b><span class="tebal">' + rp(i.sub) + '</span></div><p class="kecil">' + qty(i.q) + ' ' + esc(i.k) + ' × ' + rp(i.h) + ' · isi ' + qty(i.i) + ' · ' + rp(i.hb) + ' per satuan</p></div>').join('') + '</div>' + (n.bh ? '<div class="tumpuk rapat">' + (n.it.length > 1 ? '<button class="tbl garis" data-sebagian>' + ikon('circle-minus') + 'Hapus Sebagian Barang</button>' : '') + '<button class="tbl bahaya-garis" data-hapus>' + ikon('trash-2') + 'Hapus Pembelian Ini</button></div>' : !admin() ? '<p class="kecil">Kasir hanya bisa menghapus pembelian yang dimasukkan sendiri hari ini.</p>' : ''));
+  if (n.bh) {
+    $('[data-hapus]', d).onclick = () => { d.close(); dialogHapusBeli(n, true); };
+    if (n.it.length > 1) $('[data-sebagian]', d).onclick = () => { d.close(); dialogHapusBeli(n, false); };
+  }
   const t = $('[data-foto]', d);
   if (t) t.onclick = async () => { muat(t, true, 'Memuat foto...'); try { const f = await panggil('fotoNota', { id }); t.outerHTML = '<div class="zoom"><img alt="Foto nota" data-aksi="zoom" src="' + esc(f) + '"></div>'; } catch (e) { muat(t, false); toast(e.message, 'galat'); } };
+}
+
+/** Menghapus seluruh nota, atau hanya barang yang dicentang. */
+function dialogHapusBeli(n, semua) {
+  const nama = i => esc((S.peta.get(i.id) || i).n);
+  const d = dialog(semua ? 'Hapus Pembelian?' : 'Hapus Sebagian Barang', '<p><b class="pecah">' + esc(n.sup) + '</b><br><span class="kecil">' + tgl(n.tgl) + (n.no ? ' · ' + esc(n.no) : '') + ' · ' + rp(n.tot) + '</span></p><form class="tumpuk rapat">' +
+    (semua ? '<p>' + n.it.length + ' barang di nota ini akan dihapus.</p>' : '<fieldset style="border:0;padding:0;margin:0"><legend class="kecil">Centang barang yang akan dihapus</legend>' + n.it.map(i => '<label class="centang"><input type="checkbox" value="' + esc(i.d) + '"><span class="lebar pecah">' + nama(i) + '<br><span class="kecil">' + qty(i.q) + ' ' + esc(i.k) + ' · ' + rp(i.sub) + '</span></span></label>').join('') + '</fieldset>') +
+    '<p class="info kuning">Stok dikurangi lagi dan harga beli kembali ke harga sebelumnya. Harga jual tidak berubah.</p><p class="galat" id="galatHapus" role="alert"></p><div class="dua"><button type="button" class="tbl" data-aksi="tutup">Tidak Jadi</button><button class="tbl bahaya" id="yaHapus">' + (semua ? 'Ya, Hapus' : 'Hapus') + '</button></div></form>');
+  const t = $('#yaHapus', d);
+  const dipilih = () => $$('input:checked', d).map(i => i.value);
+  if (!semua) d.addEventListener('change', () => { const k = dipilih().length; t.textContent = k === n.it.length ? 'Hapus Semua' : k ? 'Hapus ' + k + ' Barang' : 'Hapus'; $('#galatHapus', d).textContent = ''; });
+  $('form', d).onsubmit = async e => {
+    e.preventDefault();
+    if (t.disabled) return;
+    const pilih = semua ? [] : dipilih();
+    if (!semua && !pilih.length) { $('#galatHapus', d).textContent = 'Pilih minimal satu barang.'; return; }
+    muat(t, true, 'Menghapus...');
+    try {
+      const r = await panggil('hapusBeli', semua ? { id: n.id, semua: true } : { id: n.id, detail: pilih }, 90000);
+      if (!S.u) return;
+      gantiBarang(r.barang);
+      S.alias = r.alias; S.harga = S.harga.concat(r.harga);
+      if (S.beli) S.beli.baris = S.beli.baris.map(x => x.id === n.id ? r.nota : x).filter(Boolean);
+      S.beliLain.clear(); hargaLain.clear();
+      S.banding = null; S.bandingTs = 0; muatBanding();
+      tampilLonceng();
+      d.close();
+      toast(r.nota ? pilih.length + ' barang dihapus dari pembelian' : 'Pembelian dihapus');
+      if (S.hal === 'pembelian' || S.hal === 'laporan' || S.hal === 'beranda') gambar();
+    } catch (x) {
+      if (x.kode === 'SESI') return;
+      muat(t, false); $('#galatHapus', d).textContent = x.message;
+    }
+  };
 }
 
 /* ---------- 15b. Banding harga antar supplier ---------- */
@@ -1402,7 +1480,7 @@ async function muatBanding() {
     const d = await panggil('bandingHarga');
     if (S.u === u) { S.banding = d; S.bandingTs = Date.now(); S.bandingGalat = ''; }
   } catch (e) { if (S.u === u) S.bandingGalat = e.message; } finally { bandingJalan = false; }
-  if (S.hal === 'banding') daftarBanding(); else if (S.hal === 'cek') hasilCek();
+  if (S.hal === 'banding') daftarBanding(); else if (S.hal === 'cek') hasilCek(); else if (S.hal === 'barang') tabelBarang(); else if (S.hal === 'form') kemasanForm();
 }
 /** Nota yang baru disimpan langsung ikut dibandingkan. */
 function catatBanding(n) {
