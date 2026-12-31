@@ -167,7 +167,7 @@ function perluSesuai() {
   const akhir = new Map();
   S.harga.forEach(r => {
     const x = akhir.get(r.id) || { naik: '', jual: '', r: null };
-    if (r.j === 'BELI') { if (r.l > 0 && r.b > r.l && r.w >= x.naik) { x.naik = r.w; x.r = r; } } else if (r.w >= x.jual) x.jual = r.w;
+    if (r.j === 'BELI') { if (r.l > 0 && r.b > r.l && r.w >= x.naik) { x.naik = r.w; x.r = r; } } else if (r.j === 'JUAL' && r.w >= x.jual) x.jual = r.w;
     akhir.set(r.id, x);
   });
   const hasil = [];
@@ -648,9 +648,16 @@ function halCek(el) {
   hasilCek();
 }
 /** Isi tiap kemasan diambil dari nota pembelian yang pernah disimpan. */
+const SAMA_KEMASAN = { dos: 'dus', doos: 'dus', karton: 'dus', kardus: 'dus', ktn: 'dus', krtn: 'dus', krt: 'dus', ctn: 'dus', carton: 'dus', pack: 'pak', pk: 'pak', renteng: 'renceng', rtg: 'renceng', rcg: 'renceng', bal: 'ball', lsn: 'lusin', bh: 'pcs', biji: 'pcs', buah: 'pcs', pc: 'pcs' };
+/** "Karton", "ktn", dan "Dus" dianggap kemasan yang sama. */
+const kunciKemasan = k => SAMA_KEMASAN[rapat(k)] || rapat(k);
+/** Harga jual per kemasan yang diisi sendiri, bila kemasan dan isinya cocok. */
+const jualKemasan = (b, k, i) => b && b.hk > 0 && b.ij === i && kunciKemasan(b.kj) === kunciKemasan(k) ? b.hk : 0;
 function kemasanBarang(b) {
   const m = new Map();
-  S.alias.forEach(a => { if (a.id === b.id && a.i > 1) m.set(rapat(a.k) + '|' + a.i, { k: a.k ? a.k[0].toUpperCase() + a.k.slice(1) : 'Kemasan', i: a.i, h: Math.round(b.hj * a.i) }); });
+  const tambah = (k, i, h) => m.set(kunciKemasan(k) + '|' + i, { k: k ? k[0].toUpperCase() + k.slice(1) : 'Kemasan', i, h });
+  S.alias.forEach(a => { if (a.id === b.id && a.i > 1) tambah(a.k, a.i, jualKemasan(b, a.k, a.i) || Math.round(b.hj * a.i)); });
+  if (b.hk > 0 && b.ij > 1) tambah(b.kj, b.ij, b.hk);
   return Array.from(m.values()).sort((x, y) => x.i - y.i);
 }
 /** Harga beli terakhir barang ini dari tiap supplier, termurah di atas. */
@@ -684,7 +691,7 @@ function kemasanForm() {
   if (!el || !b) return;
   const d = supplierBarang(b.id);
   el.innerHTML = !S.banding ? (S.bandingGalat ? '<p class="galat">' + esc(S.bandingGalat) + '</p>' : rangka(1)) : !d.length ? '<p class="kecil">Belum ada nota pembelian untuk barang ini.</p>'
-    : d.map((x, i) => '<div class="krj"><div class="baris antara"><b class="tebal pecah lebar">' + esc(x.s) + '</b>' + (d.length > 1 && !i ? pil('hijau', 'circle-check', 'Termurah') : '') + '</div><div class="baris antara"><span class="kecil">Beli ' + namaKemasan(x, b.s) + '</span><b class="tebal">' + rp(x.h) + '</b></div>' + (x.i === 1 ? '' : '<div class="baris antara"><span class="kecil">Beli per ' + esc(b.s) + '</span><span>' + rp(x.hb) + '</span></div>' + (b.hj ? '<div class="baris antara"><span class="kecil">Jual ' + namaKemasan(x, b.s) + '</span><span>' + rp(b.hj * x.i) + '</span></div>' : '')) + '<p class="kecil">Nota ' + tgl(x.t) + '</p></div>').join('');
+    : d.map((x, i) => '<div class="krj"><div class="baris antara"><b class="tebal pecah lebar">' + esc(x.s) + '</b>' + (d.length > 1 && !i ? pil('hijau', 'circle-check', 'Termurah') : '') + '</div><div class="baris antara"><span class="kecil">Beli ' + namaKemasan(x, b.s) + '</span><b class="tebal">' + rp(x.h) + '</b></div>' + (x.i === 1 ? '' : '<div class="baris antara"><span class="kecil">Beli per ' + esc(b.s) + '</span><span>' + rp(x.hb) + '</span></div>' + (b.hj ? '<div class="baris antara"><span class="kecil">Jual ' + namaKemasan(x, b.s) + '</span><span>' + rp(jualKemasan(b, x.k, x.i) || b.hj * x.i) + '</span></div>' : '')) + '<p class="kecil">Nota ' + tgl(x.t) + '</p></div>').join('');
 }
 /** Harga beli di Cek Harga hanya untuk admin; server juga tidak mengirim harga beli barang ke kasir. */
 function beliCek(b, kemasan) {
@@ -1059,12 +1066,17 @@ function isiOtomatis(r) {
   const sup = kunciSup(S.nota.supplier);
   const milik = x => kunciSup(x.s) === sup ? 1 : 0;
   const beli = r.idBarang ? riwayatBeli(r.idBarang).sort((x, y) => milik(y) - milik(x) || y.t.localeCompare(x.t)) : [];
-  const x = beli.find(b => (!r.kemasan || rapat(b.k) === rapat(r.kemasan)) && (!r.isi || b.i === r.isi));
+  const x = beli.find(b => (!r.kemasan || kunciKemasan(b.k) === kunciKemasan(r.kemasan)) && (!r.isi || b.i === r.isi));
   if (x && !(tetap.kemasan && !r.kemasan)) { pakai('kemasan', x.k); pakai('isi', x.i); if (r.isi === x.i) pakai('harga', x.h); }
   if (r.oto.kemasan || r.oto.harga || r.oto.isi) r.oto.dari = x;
-  if (r.isi || !r.kemasan) return;
-  const a = r.idBarang ? S.alias.filter(b => b.id === r.idBarang && rapat(b.k) === rapat(r.kemasan)).pop() : null;
-  pakai('isi', a ? a.i : BIJI.test(r.kemasan.trim()) ? 1 : 0);
+  const b = S.peta.get(r.idBarang);
+  if (b && b.ij > 1 && !beli.length && !r.isi && (!r.kemasan || kunciKemasan(r.kemasan) === kunciKemasan(b.kj)) && !(tetap.kemasan && !r.kemasan)) { pakai('kemasan', b.kj); pakai('isi', b.ij); }
+  if (!r.isi && r.kemasan) {
+    const a = r.idBarang ? S.alias.filter(y => y.id === r.idBarang && kunciKemasan(y.k) === kunciKemasan(r.kemasan)).pop() : null;
+    pakai('isi', a ? a.i : BIJI.test(r.kemasan.trim()) ? 1 : kunciKemasan(r.kemasan) === 'lusin' ? 12 : 0);
+  }
+  // Belum pernah dibeli lewat nota: pakai harga beli di Data Barang.
+  if (b && b.hb && !beli.length && r.isi) { pakai('harga', Math.round(b.hb * r.isi)); if (r.oto.harga) r.oto.data = true; }
 }
 /** Dipakai saat kemasan atau isi diubah: kolom lain disegarkan tanpa memindah kursor. */
 function segarkanOtomatis(r, n) {
@@ -1080,9 +1092,9 @@ function segarkanOtomatis(r, n) {
 function ketOtomatis(r) {
   const o = r.oto || {};
   const n = [['kemasan', 'kemasan'], ['isi', 'isi'], ['harga', 'harga']].filter(p => o[p[0]]).map(p => p[1]);
-  if (!o.dari || !n.length) return '';
+  if (!(o.dari || o.data) || !n.length) return '';
   const t = n.length > 1 ? n.slice(0, -1).join(', ') + ' dan ' + n[n.length - 1] : n[0];
-  return '<p class="info">' + ikon('sparkles', 's') + '<span>' + t[0].toUpperCase() + t.slice(1) + ' diisi otomatis dari nota ' + tgl(o.dari.t) + ' (' + esc(o.dari.s) + ').' + (o.harga ? ' <b>Cek lagi harganya.</b>' : '') + '</span></p>';
+  return '<p class="info">' + ikon('sparkles', 's') + '<span>' + t[0].toUpperCase() + t.slice(1) + ' diisi otomatis dari ' + (o.dari ? 'nota ' + tgl(o.dari.t) + ' (' + esc(o.dari.s) + ')' : 'Data Barang') + '.' + (o.harga ? ' <b>Cek lagi harganya.</b>' : '') + '</span></p>';
 }
 const barangBaru = r => ({ n: r.namaNota, k: '', s: BIJI.test(r.kemasan.trim()) ? r.kemasan.trim().toLowerCase() : 'pcs', bc: r.bc || '' });
 /** Nilai kemiripan 0-1. Mengenali singkatan seperti "Grg" untuk "Goreng". */
@@ -1112,7 +1124,7 @@ function kodeBaris(r) {
   return r.status === 'BARU' ? r.baru.bc || '' : b ? b.bc : '';
 }
 const pemilikKode = r => { const k = bersihKode(r.kode); return k ? S.barang.find(b => b.bc === k && (r.status === 'BARU' || b.id !== r.idBarang)) : null; };
-function pakaiBarang(r, b) { r.idBarang = b.id; r.status = 'LAMA'; r.baru = null; r.kode = null; if (!r.namaNota) r.namaNota = b.n; ingatIsi(r); }
+function pakaiBarang(r, b) { r.idBarang = b.id; r.status = 'LAMA'; r.baru = null; r.kode = null; delete r.hjk; if (!r.namaNota) r.namaNota = b.n; ingatIsi(r); }
 /** Dijalankan setelah satu barcode selesai diketik atau discan. */
 function prosesKode(r) {
   const k = bersihKode(r.kode);
@@ -1213,7 +1225,7 @@ function kartuBaris(r) {
     '<div class="dua empat">' + f('jumlah', 'Jumlah', r.jumlah ? koma(r.jumlah) : '', 'inputmode="decimal"') + f('kemasan', 'Kemasan', r.kemasan, 'maxlength="20" placeholder="Dus"') + f('isi', 'Isi per kemasan', r.isi ? koma(r.isi) : '', 'inputmode="decimal" placeholder="0"') + f('harga', 'Harga kemasan', r.harga ? rp(r.harga) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + '</div><div data-hitung class="tumpuk rapat"></div>' +
     '<div class="tumpuk rapat hj" role="radiogroup" aria-label="Harga jual"><span class="kecil">Harga jual</span><div class="dua">' + [['LAMA', 'Harga lama', hjLama(r) ? rp(hjLama(r)) : 'Belum ada'], ['BARU', 'Harga baru', 'Isi sendiri']].map(p =>
       '<label class="pilih-hj"><input type="radio" name="hj-' + r.kunci + '" data-baris="hjMode" value="' + p[0] + '"' + (modeHj(r) === p[0] ? ' checked' : '') + (p[0] === 'LAMA' && !hjLama(r) ? ' disabled' : '') + '><span>' + p[1] + '<b>' + p[2] + '</b></span></label>').join('') +
-    '</div><div data-isi-hj>' + f('hjBaru', 'Harga jual baru', r.hjBaru ? rp(r.hjBaru) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + '</div><div data-jual class="tumpuk rapat"></div></div></article>';
+    '</div><div data-isi-hj>' + f('hjBaru', 'Harga jual baru', r.hjBaru ? rp(r.hjBaru) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + '</div><div data-jual class="tumpuk rapat"></div></div><div class="tumpuk rapat hj" data-jual-kemasan hidden>' + f('hjk', 'Harga jual per kemasan (opsional)', r.hjk ? rp(r.hjk) : '', 'data-uang inputmode="numeric"') + '<p class="kecil" data-ket-kemasan></p></div></article>';
 }
 /** Hanya bagian hitungan yang diperbarui, supaya kursor ketikan tidak hilang. */
 function hitungBaris(k, r) {
@@ -1244,6 +1256,17 @@ function hitungBaris(k, r) {
   const hj = baru ? r.hjBaru || 0 : hjLama(r);
   $('[data-jual]', k).innerHTML = (saran && !(baru && hj === saran) ? '<button type="button" class="chip" style="justify-self:start" data-aksi="saranBaris">' + ikon('sparkles', 's') + 'Pakai saran ' + rp(saran) + '</button>' : '') +
     (hj && hb && !lama && hj < hb ? '<p class="galat">Harga jual di bawah harga beli</p>' : '') + (!hj && !hjLama(r) ? '<p class="galat kuning">Harga jual belum diisi, barang belum bisa dijual.</p>' : '');
+  const kj = $('[data-jual-kemasan]', k);
+  kj.hidden = !(r.isi > 1);
+  if (kj.hidden) return;
+  const nk = r.kemasan.trim() || 'kemasan';
+  const ada = jualKemasan(b, r.kemasan, r.isi);
+  const i = $('input', kj);
+  $('span', kj).textContent = 'Harga jual per ' + nk.toLowerCase() + ' (opsional)';
+  if (r.hjk === undefined) i.value = ada ? rp(ada) : '';
+  i.placeholder = hj ? rp(hj * r.isi) : 'Rp0';
+  const nilai = r.hjk === undefined ? ada : r.hjk;
+  $('[data-ket-kemasan]', kj).innerHTML = nilai ? '= ' + rp(nilai / r.isi) + ' per ' + satuan + (r.harga && nilai < r.harga ? '<br><span class="merah">Di bawah harga beli per ' + esc(nk.toLowerCase()) + '</span>' : '') + (r.hjk && b && b.hk && !ada ? '<br>Menggantikan harga ' + esc(b.kj) + ' isi ' + qty(b.ij) : '') : hj ? 'Bila kosong, dihitung ' + rp(hj) + ' × ' + qty(r.isi) + '.' : '';
 }
 function hitungNota() {
   const N = S.nota;
@@ -1277,6 +1300,7 @@ function pilihBarang(r) {
   d.addEventListener('click', e => {
     const p = e.target.closest('[data-pilih]');
     if (p) { r.idBarang = p.dataset.pilih; r.status = 'LAMA'; r.baru = null; if (!r.namaNota) r.namaNota = S.peta.get(r.idBarang).n; } else if (e.target.closest('[data-baru]')) { r.status = 'BARU'; r.idBarang = ''; r.baru = barangBaru(r); if (!r.baru.n) r.baru.n = $('input', d).value.trim(); } else return;
+    delete r.hjk;
     ingatIsi(r);
     d.close(); gantiKartu(r);
   });
@@ -1293,7 +1317,7 @@ async function simpanNota(paksa) {
       id: N.id, supplier: N.supplier, tgl: N.tgl, no: N.no, total: N.total || jumlahNota(), idFoto: N.idFoto || '', paksa: !!paksa,
       baris: N.baris.map(b => ({
         idBarang: b.status === 'BARU' ? '' : b.idBarang, baru: b.status === 'BARU' ? Object.assign({}, b.baru, { bc: kodeBaris(b) }) : null, bc: b.status !== 'BARU' && b.kode ? kodeBaris(b) : '', namaNota: b.namaNota || (b.baru ? b.baru.n : ''),
-        jumlah: b.jumlah, kemasan: b.kemasan, isi: b.isi, harga: b.harga, hargaJual: modeHj(b) === 'BARU' ? b.hjBaru || 0 : 0
+        jumlah: b.jumlah, kemasan: b.kemasan, isi: b.isi, harga: b.harga, hargaJual: modeHj(b) === 'BARU' ? b.hjBaru || 0 : 0, hjk: b.isi > 1 && b.hjk !== undefined ? b.hjk || 0 : null
       }))
     }, 90000);
     if (r.ulang) sinkronNanti(); else {
@@ -1330,7 +1354,7 @@ function tabelBarang() {
   const aktif = f.a === 'aktif';
   const d = cariBarang(f.q, f.k, S.barang.filter(b => b.a === aktif));
   $('#chipBrg').innerHTML = [''].concat(S.kategori).map(k => '<button class="chip" data-aksi="saring" data-f="fBarang" data-n="k" data-v="' + esc(k) + '" aria-pressed="' + (f.k === k && aktif) + '">' + esc(k || 'Semua (' + S.barang.filter(b => b.a).length + ')') + '</button>').join('') + '<button class="chip" data-aksi="saringNonaktif" aria-pressed="' + !aktif + '">Nonaktif</button>';
-  $('#tabelBrg').innerHTML = d.length ? '<div class="bungkus-tabel"><table class="tabel tabel-brg"><thead><tr><th>Nama</th><th>Barcode</th><th>Kategori</th><th class="r">Harga Beli</th><th class="r">Harga Jual</th><th>Kemasan & Supplier</th><th>Stok</th><th>Diperbarui</th><th>Aksi</th></tr></thead><tbody>' + d.slice(0, f.n).map(b => '<tr data-aksi="ubahBarang" data-id="' + esc(b.id) + '"><td class="judul pecah">' + esc(b.n) + (b.bc ? '<br><span class="kecil bc-nama">' + esc(b.bc) + '</span>' : '') + (b.hj && b.hj < b.hb ? '<br>' + pil('merah', 'circle-alert', 'Jual di bawah harga beli') : '') + '</td><td data-l="Barcode" class="pecah">' + esc(b.bc || '—') + '</td><td data-l="Kategori"><span class="pil hijau">' + esc(b.k) + '</span></td><td data-l="Harga Beli" class="r">' + (b.hb ? rp(b.hb) : '—') + '</td><td data-l="Harga Jual" class="r tebal">' + (b.hj ? rp(b.hj) : 'Belum diatur') + '</td><td data-l="Kemasan & Supplier">' + selKemasan(b) + '</td><td data-l="Stok">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Kosong') : qty(b.st) + ' ' + esc(b.s)) + '</td><td data-l="Diperbarui">' + tgl(b.up) + '</td><td class="kol-aksi"><button class="tbl-ikon" data-aksi="ubahBarang" data-id="' + esc(b.id) + '" aria-label="Ubah ' + esc(b.n) + '">' + ikon('pencil', 'm') + '</button></td></tr>').join('') + '</tbody></table></div>' + tombolLagi(d.length, f, 'fBarang')
+  $('#tabelBrg').innerHTML = d.length ? '<div class="bungkus-tabel"><table class="tabel tabel-brg"><thead><tr><th>Nama</th><th>Barcode</th><th>Kategori</th><th class="r">Harga Beli</th><th class="r">Harga Jual</th><th>Kemasan & Supplier</th><th>Stok</th><th>Diperbarui</th><th>Aksi</th></tr></thead><tbody>' + d.slice(0, f.n).map(b => '<tr data-aksi="ubahBarang" data-id="' + esc(b.id) + '"><td class="judul pecah">' + esc(b.n) + (b.bc ? '<br><span class="kecil bc-nama">' + esc(b.bc) + '</span>' : '') + (b.hj && b.hj < b.hb ? '<br>' + pil('merah', 'circle-alert', 'Jual di bawah harga beli') : '') + '</td><td data-l="Barcode" class="pecah">' + esc(b.bc || '—') + '</td><td data-l="Kategori"><span class="pil hijau">' + esc(b.k) + '</span></td><td data-l="Harga Beli" class="r">' + (b.hb ? rp(b.hb) : '—') + '</td><td data-l="Harga Jual" class="r tebal">' + (b.hj ? rp(b.hj) : 'Belum diatur') + (b.hk ? '<br><span class="kecil" style="font-weight:400">' + esc(b.kj) + ' isi ' + qty(b.ij) + ': ' + rp(b.hk) + '</span>' : '') + '</td><td data-l="Kemasan & Supplier">' + selKemasan(b) + '</td><td data-l="Stok">' + (b.st <= 0 ? pil('kuning', 'triangle-alert', 'Kosong') : qty(b.st) + ' ' + esc(b.s)) + '</td><td data-l="Diperbarui">' + tgl(b.up) + '</td><td class="kol-aksi"><button class="tbl-ikon" data-aksi="ubahBarang" data-id="' + esc(b.id) + '" aria-label="Ubah ' + esc(b.n) + '">' + ikon('pencil', 'm') + '</button></td></tr>').join('') + '</tbody></table></div>' + tombolLagi(d.length, f, 'fBarang')
     : f.q || f.k || !aktif ? kosong('search', 'Barang tidak ditemukan', 'Coba kata lain.') : kosong('package', 'Belum ada barang', 'Foto nota supplier, barang terisi otomatis.', '<button class="tbl kuning" data-hal="foto">' + ikon('camera') + 'Foto Nota Pertama</button>');
 }
 function bukaForm(id) {
@@ -1344,14 +1368,15 @@ function halForm(el) {
   const b = S.form;
   if (!b) { buka('barang', { kembali: true }); return; }
   if ($('form', el)) return;
+  const kms = b.hk ? { k: b.kj, i: b.ij } : (b.lama && kemasanBarang(b).pop()) || { k: '', i: 0 }; // kemasan & isi yang sudah dikenal langsung terisi
   const f = (n, l, v, x) => '<label class="kolom"><span>' + l + '</span><input name="' + n + '" value="' + esc(v) + '" ' + (x || '') + '></label>';
-  el.innerHTML = '<form class="sempit" novalidate><div class="baris" style="margin-bottom:16px"><button type="button" class="tbl-ikon" data-aksi="kembali" aria-label="Kembali">' + ikon('arrow-left') + '</button><h1>' + (b.lama ? 'Ubah Barang' : 'Tambah Barang') + '</h1></div><div class="tumpuk"><div class="kartu tumpuk"><h2>Informasi Utama</h2>' + f('n', 'Nama Barang', b.n, 'maxlength="100"') + '<label class="kolom"><span>Barcode (opsional)</span><span class="masukan"><input name="bc" value="' + esc(b.bc) + '" maxlength="40" autocomplete="off"><button type="button" class="tbl-ikon hijau" data-aksi="scanForm" aria-label="Scan barcode">' + ikon('scan-barcode') + '</button></span></label><div class="dua">' + f('k', 'Kategori', b.k, 'list="dlKategori" maxlength="40"') + f('s', 'Satuan Jual', b.s, 'list="dlSatuan" maxlength="20"') + '</div></div><div class="kartu tumpuk"><h2>Harga & Stok</h2>' + f('hb', 'Harga Beli per Satuan', b.hb ? rp(b.hb) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + f('hj', 'Harga Jual', b.hj ? rp(b.hj) : '', 'data-uang inputmode="numeric" placeholder="Rp0" style="font-weight:700;font-size:20px"') + '<div id="saranForm"></div>' + f('st', 'Stok (info saja)', koma(b.st), 'inputmode="decimal"') + '<p class="kecil">Stok kosong tetap bisa dijual.</p></div><div class="kartu baris antara"><div><b class="tebal">Barang aktif</b><p class="kecil">Tampil di kasir untuk dijual</p></div><span class="saklar"><input type="checkbox" name="a" aria-label="Barang aktif"' + (b.a ? ' checked' : '') + '><i></i></span></div>' + (b.lama ? '<div class="kartu tumpuk"><h2 class="baris">' + ikon('store') + 'Harga per Kemasan & Supplier</h2><div id="kemasanForm"></div></div><div class="kartu tumpuk"><h2 class="baris">' + ikon('history') + 'Riwayat Harga</h2><div id="riwayatForm">' + rangka(1) + '</div></div>' : '') + '<p class="galat" id="galatForm" role="alert"></p></div><div class="bar-simpan"><button type="button" class="tbl" data-aksi="kembali">Batal</button><button class="tbl utama">Simpan</button></div></form>';
+  el.innerHTML = '<form class="sempit" novalidate><div class="baris" style="margin-bottom:16px"><button type="button" class="tbl-ikon" data-aksi="kembali" aria-label="Kembali">' + ikon('arrow-left') + '</button><h1>' + (b.lama ? 'Ubah Barang' : 'Tambah Barang') + '</h1></div><div class="tumpuk"><div class="kartu tumpuk"><h2>Informasi Utama</h2>' + f('n', 'Nama Barang', b.n, 'maxlength="100"') + '<label class="kolom"><span>Barcode (opsional)</span><span class="masukan"><input name="bc" value="' + esc(b.bc) + '" maxlength="40" autocomplete="off"><button type="button" class="tbl-ikon hijau" data-aksi="scanForm" aria-label="Scan barcode">' + ikon('scan-barcode') + '</button></span></label><div class="dua">' + f('k', 'Kategori', b.k, 'list="dlKategori" maxlength="40"') + f('s', 'Satuan Jual', b.s, 'list="dlSatuan" maxlength="20"') + '</div></div><div class="kartu tumpuk"><h2>Harga & Stok</h2>' + f('hb', 'Harga Beli per Satuan', b.hb ? rp(b.hb) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + f('hj', 'Harga Jual', b.hj ? rp(b.hj) : '', 'data-uang inputmode="numeric" placeholder="Rp0" style="font-weight:700;font-size:20px"') + '<div id="saranForm"></div><div class="tumpuk rapat hj"><b class="tebal">Harga jual per dus / kemasan (opsional)</b><div class="dua">' + f('kj', 'Kemasan', kms.k, 'maxlength="20" placeholder="Dus"') + f('ij', 'Isi per kemasan', kms.i ? koma(kms.i) : '', 'inputmode="decimal" placeholder="0"') + '</div>' + f('hk', 'Harga jual per kemasan', b.hk ? rp(b.hk) : '', 'data-uang inputmode="numeric" placeholder="Rp0"') + '<p class="kecil" id="ketKemasan"></p></div>' + f('st', 'Stok (info saja)', koma(b.st), 'inputmode="decimal"') + '<p class="kecil">Stok kosong tetap bisa dijual.</p></div><div class="kartu baris antara"><div><b class="tebal">Barang aktif</b><p class="kecil">Tampil di kasir untuk dijual</p></div><span class="saklar"><input type="checkbox" name="a" aria-label="Barang aktif"' + (b.a ? ' checked' : '') + '><i></i></span></div>' + (b.lama ? '<div class="kartu tumpuk"><h2 class="baris">' + ikon('store') + 'Harga per Kemasan & Supplier</h2><div id="kemasanForm"></div></div><div class="kartu tumpuk"><h2 class="baris">' + ikon('history') + 'Riwayat Harga</h2><div id="riwayatForm">' + rangka(1) + '</div></div>' : '') + '<p class="galat" id="galatForm" role="alert"></p></div><div class="bar-simpan"><button type="button" class="tbl" data-aksi="kembali">Batal</button><button class="tbl utama">Simpan</button></div></form>';
   $('form', el).onsubmit = simpanForm;
   $('form', el).addEventListener('input', () => setTimeout(saranForm));
   saranForm();
   if (!b.lama) return;
   kemasanForm();
-  const tulis = d => { const r = $('#riwayatForm'); if (r && S.form === b) r.innerHTML = d.length ? '<div class="garis-waktu">' + d.slice().sort((x, y) => y.w.localeCompare(x.w)).slice(0, 12).map(x => '<div><p class="kecil">' + tgl(x.w) + (x.nt ? ' · dari nota' : '') + '</p><p>' + (x.j === 'BELI' ? 'Beli ' : 'Jual ') + rp(x.l) + ' → <b>' + rp(x.b) + '</b></p></div>').join('') + '</div>' : '<p class="kecil">Belum ada perubahan harga.</p>'; };
+  const tulis = d => { const r = $('#riwayatForm'); if (r && S.form === b) r.innerHTML = d.length ? '<div class="garis-waktu">' + d.slice().sort((x, y) => y.w.localeCompare(x.w)).slice(0, 12).map(x => '<div><p class="kecil">' + tgl(x.w) + (x.nt ? ' · dari nota' : '') + '</p><p>' + (x.j === 'BELI' ? 'Beli ' : x.j === 'KEMASAN' ? 'Jual per kemasan ' : 'Jual ') + rp(x.l) + ' → <b>' + rp(x.b) + '</b></p></div>').join('') + '</div>' : '<p class="kecil">Belum ada perubahan harga.</p>'; };
   const lokal = S.harga.filter(x => x.id === b.id);
   if (lokal.length) tulis(lokal);
   panggil('riwayatBarang', { id: b.id }).then(tulis).catch(() => { if (!lokal.length) tulis([]); });
@@ -1364,6 +1389,10 @@ function saranForm() {
   const hj = keAngka(F.hj.value);
   const s = saranHarga(hb);
   $('#saranForm').innerHTML = (s && s !== hj ? '<button type="button" class="chip" data-aksi="pakaiSaranForm" data-v="' + s + '">' + ikon('sparkles', 's') + 'Saran: ' + rp(s) + '</button>' : '') + (hj && hj < hb ? '<p class="galat">Harga jual di bawah harga beli</p>' : '');
+  const ij = keDesimal(F.ij.value);
+  const hk = keAngka(F.hk.value);
+  F.hk.placeholder = hj && ij > 1 ? rp(hj * ij) : 'Rp0';
+  $('#ketKemasan').innerHTML = !(ij > 1) ? '' : hk ? '= ' + rp(hk / ij) + ' per ' + esc(F.s.value || 'satuan') + (hb && hk < hb * ij ? '<br><span class="merah">Di bawah harga beli (' + rp(hb * ij) + ')</span>' : '') : hj ? 'Bila kosong, dihitung ' + rp(hj) + ' × ' + qty(ij) + '.' : '';
 }
 function simpanForm(e) {
   e.preventDefault();
@@ -1373,7 +1402,9 @@ function simpanForm(e) {
   const hbBaru = keAngka(F.hb.value);
   const stok = Number(F.st.value.trim().replace(',', '.') || 0);
   if (!isFinite(stok)) { g('Stok harus berupa angka.'); return; }
-  const d = { id: b.id, n: F.n.value.trim(), bc: F.bc.value.replace(/\s+/g, ''), k: F.k.value.trim() || 'Lainnya', s: F.s.value.trim() || 'pcs', hb: hbBaru === Math.round(b.hb) ? b.hb : hbBaru, hj: keAngka(F.hj.value), a: F.a.checked, dst: bulat(stok - b.st) };
+  const d = { id: b.id, n: F.n.value.trim(), bc: F.bc.value.replace(/\s+/g, ''), k: F.k.value.trim() || 'Lainnya', s: F.s.value.trim() || 'pcs', hb: hbBaru === Math.round(b.hb) ? b.hb : hbBaru, hj: keAngka(F.hj.value), a: F.a.checked, dst: bulat(stok - b.st), hk: keAngka(F.hk.value), kj: F.kj.value.trim(), ij: keDesimal(F.ij.value) };
+  if (d.hk && !(d.ij > 1)) { g('Isi per kemasan harus lebih dari 1 untuk harga jual per kemasan.'); F.ij.focus(); return; }
+  if (d.hk) d.kj = d.kj || 'Dus'; else { d.kj = ''; d.ij = 0; }
   if (!d.n) { g('Nama barang wajib diisi.'); F.n.focus(); return; }
   const samaBc = d.bc && S.barang.find(x => x.id !== d.id && x.bc === d.bc);
   if (samaBc) { g('Barcode sudah dipakai: ' + samaBc.n); return; }
@@ -1381,7 +1412,7 @@ function simpanForm(e) {
   if (samaNama) { g('Nama barang sudah ada: ' + samaNama.n); return; }
   // Layar langsung berubah; bila server menolak, data lama dikembalikan.
   const lama = b.lama ? Object.assign({}, S.peta.get(b.id) || b) : null;
-  gantiBarang({ id: d.id, n: d.n, bc: d.bc, k: d.k, s: d.s, hb: d.hb, hj: d.hj, a: d.a, st: bulat((lama ? lama.st : 0) + d.dst), up: waktuToko(), tg: lama && lama.hb === d.hb ? lama.tg : hariIni() });
+  gantiBarang({ id: d.id, n: d.n, bc: d.bc, k: d.k, s: d.s, hb: d.hb, hj: d.hj, hk: d.hk, kj: d.kj, ij: d.ij, a: d.a, st: bulat((lama ? lama.st : 0) + d.dst), up: waktuToko(), tg: lama && lama.hb === d.hb ? lama.tg : hariIni() });
   S.form = null; e.target.remove();
   kembali();
   toast('Barang disimpan');
@@ -1838,7 +1869,7 @@ document.addEventListener('input', e => {
     const r = barisDari(t);
     const n = t.dataset.baris;
     if (n === 'kemasan' || n === 'isi' || n === 'harga') { r.oto = Object.assign({}, r.oto, { [n]: false }); r.tetap = Object.assign({}, r.tetap, { [n]: true }); }
-    if (n === 'jumlah' || n === 'isi') r[n] = keDesimal(t.value); else if (n === 'harga') r.harga = keAngka(t.value); else if (n === 'kemasan') r.kemasan = t.value; else if (n === 'hjBaru') { r.hjBaru = keAngka(t.value); r.hjSaran = false; } else if (n === 'kode') { r.kode = t.value; catatKetikan(t, e); } else r.baru[{ bn: 'n', bk: 'k', bs: 's' }[n]] = t.value;
+    if (n === 'jumlah' || n === 'isi') r[n] = keDesimal(t.value); else if (n === 'harga') r.harga = keAngka(t.value); else if (n === 'kemasan') r.kemasan = t.value; else if (n === 'hjBaru') { r.hjBaru = keAngka(t.value); r.hjSaran = false; } else if (n === 'hjk') r.hjk = keAngka(t.value); else if (n === 'kode') { r.kode = t.value; catatKetikan(t, e); } else r.baru[{ bn: 'n', bk: 'k', bs: 's' }[n]] = t.value;
     hitungNota();
   }
 });
